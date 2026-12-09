@@ -352,11 +352,21 @@ func listEspeakVoices() []ttsVoiceInfo {
 		if len(fields) < 4 {
 			continue
 		}
-		// Pty Language Age/Gender VoiceName ...
+		// Pty Language Age/Gender VoiceName File ...
+		// -v needs Language/File id (cmn), not VoiceName (Chinese_...).
 		lang := fields[1]
 		name := fields[3]
+		id := lang
+		if len(fields) >= 5 {
+			file := fields[4]
+			if i := strings.LastIndex(file, "/"); i >= 0 {
+				id = file[i+1:]
+			} else if file != "" {
+				id = file
+			}
+		}
 		voices = append(voices, ttsVoiceInfo{
-			ID: name, Lang: normalizeEspeakLang(lang), Label: name + " (" + lang + ")", Engine: "espeak-ng",
+			ID: id, Lang: normalizeEspeakLang(lang), Label: name + " (" + lang + ")", Engine: "espeak-ng",
 		})
 	}
 	if len(voices) == 0 {
@@ -457,6 +467,28 @@ func pickVoice(voices []ttsVoiceInfo, lang, want string) ttsVoiceInfo {
 	return ttsVoiceInfo{}
 }
 
+func resolveEspeakVoice(voice, lang string) string {
+	voice = strings.TrimSpace(voice)
+	if voice == "" {
+		return espeakVoiceForLang(lang)
+	}
+	voices := listEspeakVoices()
+	for _, v := range voices {
+		if strings.EqualFold(v.ID, voice) {
+			return v.ID
+		}
+	}
+	// Legacy UI used VoiceName as id (e.g. Chinese_(Mandarin,_latin_as_English)).
+	want := strings.ToLower(voice)
+	for _, v := range voices {
+		label := strings.ToLower(v.Label)
+		if label == want || strings.HasPrefix(label, want+" ") || strings.HasPrefix(label, want+"(") {
+			return v.ID
+		}
+	}
+	return voice
+}
+
 func espeakVoiceForLang(lang string) string {
 	lang = strings.ToLower(strings.ReplaceAll(lang, "_", "-"))
 	base := strings.Split(lang, "-")[0]
@@ -525,10 +557,7 @@ func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoic
 
 	case "espeak-ng":
 		bin := lookPath("espeak-ng", "espeak")
-		vName := voice
-		if vName == "" {
-			vName = espeakVoiceForLang(lang)
-		}
+		vName := resolveEspeakVoice(voice, lang)
 		wpm := int(175 * rate)
 		if wpm < 80 {
 			wpm = 80
@@ -662,10 +691,7 @@ func buildSpeakCmd(text, lang, voice string, rate float64) (*exec.Cmd, error) {
 
 	default:
 		if bin := lookPath("espeak-ng", "espeak"); bin != "" {
-			vName := voice
-			if vName == "" {
-				vName = espeakVoiceForLang(lang)
-			}
+			vName := resolveEspeakVoice(voice, lang)
 			wpm := int(175 * rate)
 			return exec.Command(bin, "-v", vName, "-s", strconv.Itoa(wpm), text), nil
 		}
