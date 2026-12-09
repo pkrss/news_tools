@@ -299,7 +299,58 @@
     }
     textarea { min-height: 4.5rem; resize: vertical; }
 
-    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+    .check-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.88rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      margin-right: 0.15rem;
+    }
+    .check-inline input { accent-color: var(--accent); width: 1rem; height: 1rem; }
+    .tts-advanced {
+      margin: 0 0 0.85rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--bg0);
+      padding: 0.35rem 0.75rem 0.55rem;
+    }
+    .tts-advanced > summary {
+      cursor: pointer;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 0.35rem 0;
+      list-style: none;
+    }
+    .tts-advanced > summary::-webkit-details-marker { display: none; }
+    .tts-advanced > summary::before {
+      content: "▸";
+      display: inline-block;
+      margin-right: 0.4rem;
+      transition: transform 0.12s ease;
+    }
+    .tts-advanced[open] > summary::before { transform: rotate(90deg); }
+    .tts-advanced .adv-body { padding: 0.35rem 0 0.25rem; }
+    .tts-advanced .none-hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
+    .rate-row {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 0.65rem;
+      align-items: center;
+    }
+    .rate-row label { font-size: 0.85rem; color: var(--muted); }
+    .rate-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .rate-row output {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.8rem;
+      color: var(--ink);
+      min-width: 2.5rem;
+      text-align: right;
+    }
     button {
       appearance: none;
       border: 1px solid var(--accent);
@@ -501,9 +552,20 @@
           </select>
         </div>
       </div>
+      <details class="tts-advanced" id="ttsAdvanced">
+        <summary>Advanced</summary>
+        <div class="adv-body" id="ttsAdvancedBody">
+          <p class="none-hint">None</p>
+        </div>
+      </details>
       <div class="actions">
+        <label class="check-inline" for="ttsRepeat">
+          <input type="checkbox" id="ttsRepeat" />
+          Repeat
+        </label>
         <button type="button" id="speakBtn">Speak locally</button>
         <button type="button" class="secondary" id="audioBtn">Play network audio</button>
+        <button type="button" class="secondary" id="stopBtn">Stop</button>
       </div>
       <audio id="ttsAudio" controls style="width:100%; margin-top:0.85rem; display:none"></audio>
       <p class="hint" style="margin-top:1rem">News custom speak URL / Local helper provider:</p>
@@ -835,6 +897,7 @@
       const r = await fetch("/tts/engines");
       const j = await r.json();
       renderEngines(j);
+      renderSpeakControls(j.speakControls);
     }
 
     let allVoices = [];
@@ -870,13 +933,57 @@
       refreshVoiceSelect();
     }
 
+    function ttsRate() {
+      const el = $("ttsRate");
+      if (!el) return 1;
+      const v = parseFloat(el.value);
+      return Number.isFinite(v) ? v : 1;
+    }
+
     function ttsPayload() {
       return {
         text: $("ttsText").value.trim(),
         lang: $("ttsLang").value || "auto",
         voice: $("ttsVoice").value || "",
-        rate: 1,
+        rate: ttsRate(),
+        loop: !!$("ttsRepeat").checked,
       };
+    }
+
+    function renderSpeakControls(controls) {
+      const body = $("ttsAdvancedBody");
+      const list = Array.isArray(controls) ? controls : [];
+      if (!list.includes("rate")) {
+        body.innerHTML = `<p class="none-hint">None</p>`;
+        return;
+      }
+      const cur = (() => {
+        const prev = $("ttsRate");
+        return prev ? prev.value : "1";
+      })();
+      body.innerHTML = `
+        <div class="rate-row">
+          <label for="ttsRate">Speed</label>
+          <input type="range" id="ttsRate" min="0.5" max="2" step="0.05" value="${escapeAttr(cur)}" />
+          <output id="ttsRateOut" for="ttsRate">${Number(cur).toFixed(2)}×</output>
+        </div>`;
+      const rate = $("ttsRate");
+      const out = $("ttsRateOut");
+      rate.addEventListener("input", () => {
+        out.textContent = Number(rate.value).toFixed(2) + "×";
+      });
+    }
+
+    async function stopPlayback() {
+      const audio = $("ttsAudio");
+      audio.pause();
+      audio.loop = false;
+      try {
+        await fetch("/tts/stop", { method: "POST" });
+        log("TTS stopped");
+      } catch (e) {
+        log("TTS stop failed: " + e.message);
+      }
     }
 
     $("humanInteract").addEventListener("change", saveSettings);
@@ -923,13 +1030,16 @@
       const body = ttsPayload();
       if (!body.text) { log("Enter text to speak"); return; }
       try {
+        const audio = $("ttsAudio");
+        audio.pause();
+        audio.loop = false;
         const r = await fetch("/tts/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
         const j = await r.json();
-        log(`TTS speak ${j.status || r.status}`);
+        log(`TTS speak ${j.status || r.status}${body.loop ? " (loop)" : ""}`);
       } catch (e) {
         log("TTS speak failed: " + e.message);
       }
@@ -940,6 +1050,7 @@
       if (!body.text) { log("Enter text"); return; }
       $("audioBtn").disabled = true;
       try {
+        await fetch("/tts/stop", { method: "POST" }).catch(() => {});
         const r = await fetch("/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -953,15 +1064,18 @@
         const audio = $("ttsAudio");
         if (audio.src) URL.revokeObjectURL(audio.src);
         audio.src = URL.createObjectURL(blob);
+        audio.loop = !!body.loop;
         audio.style.display = "block";
         await audio.play();
-        log(`Audio OK · ${r.headers.get("X-TTS-Engine") || "?"} · ${r.headers.get("X-TTS-Voice") || ""} · ${blob.size} bytes`);
+        log(`Audio OK · ${r.headers.get("X-TTS-Engine") || "?"} · ${r.headers.get("X-TTS-Voice") || ""} · ${blob.size} bytes${body.loop ? " (loop)" : ""}`);
       } catch (e) {
         log("Network audio failed: " + e.message);
       } finally {
         $("audioBtn").disabled = false;
       }
     });
+
+    $("stopBtn").addEventListener("click", () => { stopPlayback(); });
 
     // —— Tabs ——
     const wrap = $("wrap");

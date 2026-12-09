@@ -29,19 +29,28 @@ type ttsRequest struct {
 	Lang  string  `json:"lang"`
 	Voice string  `json:"voice"`
 	Rate  float64 `json:"rate"`
+	Loop  bool    `json:"loop"`
 	Q     string  `json:"q"` // alias for text (URL templates)
 }
 
 type ttsEngineInfo struct {
-	ID          string   `json:"id"`
-	Label       string   `json:"label"`
-	Installed   bool     `json:"installed"`
-	CanAudio    bool     `json:"canAudio"` // can produce WAV for /tts
-	CanSpeak    bool     `json:"canSpeak"` // can play locally
-	Recommended bool     `json:"recommended"`
-	Install     []string `json:"install,omitempty"`
-	Hint        string   `json:"hint,omitempty"`
+	ID            string   `json:"id"`
+	Label         string   `json:"label"`
+	Installed     bool     `json:"installed"`
+	CanAudio      bool     `json:"canAudio"` // can produce WAV for /tts
+	CanSpeak      bool     `json:"canSpeak"` // can play locally
+	SpeakControls []string `json:"speakControls,omitempty"` // e.g. rate
+	Recommended   bool     `json:"recommended"`
+	Install       []string `json:"install,omitempty"`
+	Hint          string   `json:"hint,omitempty"`
 }
+
+var (
+	speakMu      sync.Mutex
+	speakCmd     *exec.Cmd
+	speakLooping bool
+	speakGen     uint64
+)
 
 type ttsVoiceInfo struct {
 	ID     string `json:"id"`
@@ -202,20 +211,20 @@ func listEngines() []ttsEngineInfo {
 	case "darwin":
 		out = append(out, ttsEngineInfo{
 			ID: "say", Label: "macOS say", Installed: lookPath("say") != "",
-			CanAudio: true, CanSpeak: true, Recommended: true,
+			CanAudio: true, CanSpeak: true, SpeakControls: []string{"rate"}, Recommended: true,
 			Hint: "Built into macOS.",
 		})
 	case "windows":
 		out = append(out, ttsEngineInfo{
 			ID: "sapi", Label: "Windows SAPI", Installed: true,
-			CanAudio: true, CanSpeak: true, Recommended: true,
+			CanAudio: true, CanSpeak: true, SpeakControls: []string{"rate"}, Recommended: true,
 			Hint: "Built into Windows (PowerShell System.Speech).",
 		})
 	default:
 		espeakInstall := aptInstallCmd("espeak-ng")
 		out = append(out, ttsEngineInfo{
 			ID: "espeak-ng", Label: "eSpeak NG", Installed: espeak != "",
-			CanAudio: true, CanSpeak: true, Recommended: true,
+			CanAudio: true, CanSpeak: true, SpeakControls: []string{"rate"}, Recommended: true,
 			Install: espeakInstall,
 			Hint:    "Lightweight offline TTS; best default for network audio.",
 		})
@@ -604,10 +613,10 @@ func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoic
 	return nil, "", eng, fmt.Errorf("unsupported engine %s", eng)
 }
 
-func speakSystemTTS(text string, lang string, voice string, rate float64) error {
+func buildSpeakCmd(text, lang, voice string, rate float64) (*exec.Cmd, error) {
 	text = normalizeTTSText(text)
 	if text == "" {
-		return fmt.Errorf("empty text")
+		return nil, fmt.Errorf("empty text")
 	}
 	lang = resolveLang(lang, text)
 	rate = parseTTSRate(rate)
@@ -628,7 +637,7 @@ func speakSystemTTS(text string, lang string, voice string, rate float64) error 
 			args = append(args, "-r", strconv.Itoa(int(180*rate)))
 		}
 		args = append(args, text)
-		return exec.Command("say", args...).Run()
+		return exec.Command("say", args...), nil
 
 	case "windows":
 		escaped := strings.ReplaceAll(text, "'", "''")
@@ -649,7 +658,7 @@ func speakSystemTTS(text string, lang string, voice string, rate float64) error 
 			"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.Speak('%s')",
 			psRate, voiceLine, escaped,
 		)
-		return exec.Command("powershell", "-NoProfile", "-Command", script).Run()
+		return exec.Command("powershell", "-NoProfile", "-Command", script), nil
 
 	default:
 		if bin := lookPath("espeak-ng", "espeak"); bin != "" {
@@ -658,13 +667,64 @@ func speakSystemTTS(text string, lang string, voice string, rate float64) error 
 				vName = espeakVoiceForLang(lang)
 			}
 			wpm := int(175 * rate)
-			return exec.Command(bin, "-v", vName, "-s", strconv.Itoa(wpm), text).Run()
+			return exec.Command(bin, "-v", vName, "-s", strconv.Itoa(wpm), text), nil
 		}
 		if _, err := exec.LookPath("spd-say"); err == nil {
-			return exec.Command("spd-say", text).Run()
+			return exec.Command("spd-say", text), nil
 		}
-		return fmt.Errorf("no local TTS engine; install espeak-ng")
+		return nil, fmt.Errorf("no local TTS engine; install espeak-ng")
 	}
+}
+
+func stopSpeakLocked() {
+	speakLooping = false
+	if speakCmd != nil && speakCmd.Process != nil {
+		_ = speakCmd.Process.Kill()
+	}
+	speakCmd = nil
+}
+
+func stopSpeak() {
+	speakMu.Lock()
+	defer speakMu.Unlock()
+	speakGen++
+	stopSpeakLocked()
+}
+
+func runSpeakOnce(text, lang, voice string, rate float64, gen uint64) error {
+	cmd, err := buildSpeakCmd(text, lang, voice, rate)
+	if err != nil {
+		return err
+	}
+	speakMu.Lock()
+	if gen != speakGen {
+		speakMu.Unlock()
+		return fmt.Errorf("stopped")
+	}
+	speakCmd = cmd
+	speakMu.Unlock()
+
+	err = cmd.Run()
+
+	speakMu.Lock()
+	if speakCmd == cmd {
+		speakCmd = nil
+	}
+	stopped := gen != speakGen
+	speakMu.Unlock()
+	if stopped {
+		return fmt.Errorf("stopped")
+	}
+	return err
+}
+
+func preferredSpeakControls() []string {
+	for _, e := range listEngines() {
+		if e.Installed && e.CanSpeak {
+			return e.SpeakControls
+		}
+	}
+	return nil
 }
 
 func parseTTSFromRequest(r *http.Request) (ttsRequest, error) {
@@ -688,6 +748,7 @@ func parseTTSFromRequest(r *http.Request) (ttsRequest, error) {
 				req.Rate = f
 			}
 		}
+		req.Loop = r.FormValue("loop") == "1" || strings.EqualFold(r.FormValue("loop"), "true")
 	}
 	if req.Text == "" {
 		req.Text = req.Q
@@ -752,14 +813,46 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	appLogs.Emit("info", "tts", "speak queued · "+ttsPreview(req.Text))
+	speakMu.Lock()
+	speakGen++
+	gen := speakGen
+	stopSpeakLocked()
+	speakLooping = req.Loop
+	speakMu.Unlock()
+
+	msg := "speak queued"
+	if req.Loop {
+		msg = "speak loop queued"
+	}
+	appLogs.Emit("info", "tts", msg+" · "+ttsPreview(req.Text))
 	go func() {
-		if err := speakSystemTTS(req.Text, req.Lang, req.Voice, req.Rate); err != nil {
-			appLogs.Emit("error", "tts", "speak failed: "+err.Error())
-			log.Printf("TTS speak error: %v", err)
+		for {
+			if err := runSpeakOnce(req.Text, req.Lang, req.Voice, req.Rate, gen); err != nil {
+				if err.Error() != "stopped" {
+					appLogs.Emit("error", "tts", "speak failed: "+err.Error())
+					log.Printf("TTS speak error: %v", err)
+				}
+				return
+			}
+			speakMu.Lock()
+			cont := speakLooping && gen == speakGen
+			speakMu.Unlock()
+			if !cont {
+				return
+			}
 		}
 	}()
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued"})
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "loop": req.Loop})
+}
+
+func handleSpeakStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	stopSpeak()
+	appLogs.Emit("info", "tts", "speak stopped")
+	writeJSON(w, http.StatusOK, map[string]any{"status": "stopped"})
 }
 
 func handleTTSVoices(w http.ResponseWriter, r *http.Request) {
@@ -774,6 +867,7 @@ func handleTTSEngines(w http.ResponseWriter, r *http.Request) {
 		"os":             runtime.GOOS,
 		"engines":        listEngines(),
 		"audioEngine":    preferredAudioEngine(),
+		"speakControls":  preferredSpeakControls(),
 		"piperModelsDir": piperModelsDir(),
 		"models":         curatedPiperModels,
 		"installedPiper": listPiperVoices(),

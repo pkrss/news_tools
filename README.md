@@ -77,7 +77,8 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |
 | `/tts` | GET/POST | `{text\|q, lang?, voice?, rate?}` → `audio/wav` |
-| `/tts/speak` | POST | Queue local system speak |
+| `/tts/speak` | POST | Queue local system speak (`loop` optional) |
+| `/tts/stop` | POST | Stop local speak loop |
 | `/tts/voices` | GET | Available voices |
 | `/tts/engines` | GET | Engine status + install hints + Piper models |
 | `/tts/models/download` | POST | `{id}` download curated Piper voice |
