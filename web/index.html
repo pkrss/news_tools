@@ -524,11 +524,14 @@
 
     <div class="panel active" id="panel-control" role="tabpanel">
     <section>
-      <p class="hint">News custom speak URL / Local helper provider:</p>
+      <h2>TTS API</h2>
       <div class="url-box">
-        <input type="text" id="newsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
+        <input type="text" id="newsTtsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
+    </section>
+
+    <section>
       <h2>Text to speech</h2>
       <p class="hint">Test local playback or fetch WAV audio (same API news uses).</p>
       <div class="field">
@@ -596,11 +599,14 @@
 
     <div class="panel" id="panel-translate" role="tabpanel">
     <section>
-      <p class="hint">News API:</p>
+      <h2>Translate API</h2>
       <div class="url-box">
         <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate" />
         <button type="button" class="secondary" id="copyTranslateUrl">Copy</button>
       </div>
+    </section>
+
+    <section>
       <h2>Translate</h2>
       <p class="hint">Offline Argos Translate for news. Choose <strong>Local helper</strong> in news Tools → Translate after installing the engine below.</p>
       <div class="field">
@@ -670,11 +676,14 @@
 
     <div class="panel" id="panel-cors" role="tabpanel">
     <section>
-      <p class="hint">Cors API:</p>
+      <h2>CORS API</h2>
       <div class="url-box">
         <input type="text" id="newsCorsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss?url=" />
         <button type="button" class="secondary" id="copyCorsUrl">Copy</button>
       </div>
+    </section>
+
+    <section>
       <h2>Human interaction</h2>
       <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
       <div class="row">
@@ -843,7 +852,7 @@
       const ae = data.audioEngine || "(none)";
       $("audioEngineHint").textContent = `Active audio engine: ${ae}. OS: ${data.os || "?"}`;
       if (data.piperModelsDir) $("piperDir").textContent = data.piperModelsDir;
-      if (data.newsUrl) $("newsUrl").value = data.newsUrl;
+      if (data.newsUrl) $("newsTtsUrl").value = data.newsUrl;
 
       const installed = new Set((data.installedPiper || []).map((v) => v.id));
       const models = $("modelList");
@@ -1028,7 +1037,7 @@
       loadEngines().then(loadVoices).catch((e) => log(e.message));
     });
     $("copyNewsUrl").addEventListener("click", () => {
-      navigator.clipboard.writeText($("newsUrl").value).then(
+      navigator.clipboard.writeText($("newsTtsUrl").value).then(
         () => log("Copied news TTS URL"),
         () => log("Clipboard failed")
       );
