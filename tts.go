@@ -1,0 +1,840 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+)
+
+const (
+	maxTTSChars     = 4500
+	defaultTTSRate  = 1.0
+	piperModelsRel  = "piper"
+	piperBinName    = "piper"
+)
+
+type ttsRequest struct {
+	Text  string  `json:"text"`
+	Lang  string  `json:"lang"`
+	Voice string  `json:"voice"`
+	Rate  float64 `json:"rate"`
+	Q     string  `json:"q"` // alias for text (URL templates)
+}
+
+type ttsEngineInfo struct {
+	ID          string   `json:"id"`
+	Label       string   `json:"label"`
+	Installed   bool     `json:"installed"`
+	CanAudio    bool     `json:"canAudio"` // can produce WAV for /tts
+	CanSpeak    bool     `json:"canSpeak"` // can play locally
+	Recommended bool     `json:"recommended"`
+	Install     []string `json:"install,omitempty"`
+	Hint        string   `json:"hint,omitempty"`
+}
+
+type ttsVoiceInfo struct {
+	ID     string `json:"id"`
+	Lang   string `json:"lang"`
+	Label  string `json:"label"`
+	Engine string `json:"engine"`
+	Path   string `json:"path,omitempty"`
+}
+
+type piperModelSpec struct {
+	ID      string `json:"id"`
+	Lang    string `json:"lang"`
+	Label   string `json:"label"`
+	URL     string `json:"url"`
+	SizeHint string `json:"sizeHint"`
+}
+
+var curatedPiperModels = []piperModelSpec{
+	{
+		ID: "en_US-lessac-medium", Lang: "en-US", Label: "English US · lessac (medium)",
+		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+		SizeHint: "~63MB",
+	},
+	{
+		ID: "zh_CN-huayan-medium", Lang: "zh-CN", Label: "中文 · huayan (medium)",
+		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
+		SizeHint: "~63MB",
+	},
+	{
+		ID: "en_GB-alan-medium", Lang: "en-GB", Label: "English GB · alan (medium)",
+		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx",
+		SizeHint: "~63MB",
+	},
+	{
+		ID: "ja_JP-thio-medium", Lang: "ja-JP", Label: "日本語 · thio (medium)",
+		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/thio/medium/ja_JP-thio-medium.onnx",
+		SizeHint: "~63MB",
+	},
+}
+
+var (
+	ttsDataOnce sync.Once
+	ttsDataDir  string
+)
+
+func dataDir() string {
+	ttsDataOnce.Do(func() {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			ttsDataDir = filepath.Join(os.TempDir(), "pkrss-helper")
+		} else {
+			ttsDataDir = filepath.Join(home, ".local", "share", "pkrss-helper")
+		}
+		_ = os.MkdirAll(filepath.Join(ttsDataDir, piperModelsRel), 0o755)
+	})
+	return ttsDataDir
+}
+
+func piperModelsDir() string {
+	return filepath.Join(dataDir(), piperModelsRel)
+}
+
+func normalizeTTSText(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	if len([]rune(s)) > maxTTSChars {
+		s = string([]rune(s)[:maxTTSChars])
+	}
+	return s
+}
+
+func parseTTSRate(v float64) float64 {
+	if v <= 0 {
+		return defaultTTSRate
+	}
+	if v < 0.5 {
+		return 0.5
+	}
+	if v > 2 {
+		return 2
+	}
+	return v
+}
+
+// detectLang returns BCP-47-ish tag from script heuristics; empty if unclear.
+func detectLang(text string) string {
+	var cjk, kana, hangul, latin, cyrillic, arabic int
+	for _, r := range text {
+		switch {
+		case unicode.In(r, unicode.Han):
+			cjk++
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			kana++
+		case unicode.In(r, unicode.Hangul):
+			hangul++
+		case unicode.In(r, unicode.Cyrillic):
+			cyrillic++
+		case unicode.In(r, unicode.Arabic):
+			arabic++
+		case unicode.In(r, unicode.Latin):
+			latin++
+		}
+	}
+	switch {
+	case kana > 0:
+		return "ja-JP"
+	case hangul > 0:
+		return "ko-KR"
+	case cjk > 0:
+		return "zh-CN"
+	case cyrillic > latin && cyrillic > 0:
+		return "ru-RU"
+	case arabic > latin && arabic > 0:
+		return "ar"
+	case latin > 0:
+		return "en-US"
+	default:
+		return "en-US"
+	}
+}
+
+func resolveLang(lang, text string) string {
+	l := strings.TrimSpace(lang)
+	if l == "" || strings.EqualFold(l, "auto") {
+		return detectLang(text)
+	}
+	return strings.ReplaceAll(l, "_", "-")
+}
+
+func lookPath(names ...string) string {
+	for _, n := range names {
+		if p, err := exec.LookPath(n); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func aptInstallCmd(pkgs ...string) []string {
+	return []string{"sudo apt-get update && sudo apt-get install -y " + strings.Join(pkgs, " ")}
+}
+
+func listEngines() []ttsEngineInfo {
+	espeak := lookPath("espeak-ng", "espeak")
+	spd := lookPath("spd-say")
+	piper := lookPath(piperBinName)
+	if piper == "" {
+		// user-local binary
+		cand := filepath.Join(dataDir(), "bin", piperBinName)
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			piper = cand
+		}
+	}
+
+	var out []ttsEngineInfo
+	switch runtime.GOOS {
+	case "darwin":
+		out = append(out, ttsEngineInfo{
+			ID: "say", Label: "macOS say", Installed: lookPath("say") != "",
+			CanAudio: true, CanSpeak: true, Recommended: true,
+			Hint: "Built into macOS.",
+		})
+	case "windows":
+		out = append(out, ttsEngineInfo{
+			ID: "sapi", Label: "Windows SAPI", Installed: true,
+			CanAudio: true, CanSpeak: true, Recommended: true,
+			Hint: "Built into Windows (PowerShell System.Speech).",
+		})
+	default:
+		espeakInstall := aptInstallCmd("espeak-ng")
+		out = append(out, ttsEngineInfo{
+			ID: "espeak-ng", Label: "eSpeak NG", Installed: espeak != "",
+			CanAudio: true, CanSpeak: true, Recommended: true,
+			Install: espeakInstall,
+			Hint:    "Lightweight offline TTS; best default for network audio.",
+		})
+		out = append(out, ttsEngineInfo{
+			ID: "spd-say", Label: "Speech Dispatcher", Installed: spd != "",
+			CanAudio: false, CanSpeak: true, Recommended: false,
+			Install: aptInstallCmd("speech-dispatcher"),
+			Hint:    "Local playback only (no WAV export).",
+		})
+	}
+
+	piperHint := "Neural TTS. Install the piper binary, then download a small .onnx model below."
+	piperInstall := []string{
+		"# Download piper CLI for your OS from https://github.com/rhasspy/piper/releases",
+		"# Place binary at ~/.local/share/pkrss-helper/bin/piper (or on PATH)",
+		"# Then use the control panel to download a voice model",
+	}
+	if runtime.GOOS == "darwin" {
+		piperInstall = append([]string{"brew install piper-tts  # if available"}, piperInstall...)
+	}
+	out = append(out, ttsEngineInfo{
+		ID: "piper", Label: "Piper (small neural)", Installed: piper != "",
+		CanAudio: true, CanSpeak: false, Recommended: true,
+		Install: piperInstall, Hint: piperHint,
+	})
+	return out
+}
+
+func preferredAudioEngine() string {
+	for _, e := range listEngines() {
+		if e.Installed && e.CanAudio {
+			if e.ID == "piper" {
+				if len(listPiperVoices()) > 0 {
+					return e.ID
+				}
+				continue
+			}
+			return e.ID
+		}
+	}
+	// piper with models even if we skipped
+	if lookPath(piperBinName) != "" || fileExists(filepath.Join(dataDir(), "bin", piperBinName)) {
+		if len(listPiperVoices()) > 0 {
+			return "piper"
+		}
+	}
+	return ""
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
+
+func listPiperVoices() []ttsVoiceInfo {
+	dir := piperModelsDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []ttsVoiceInfo
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() {
+			onnx := findONNX(filepath.Join(dir, name))
+			if onnx == "" {
+				continue
+			}
+			lang := langFromPiperID(name)
+			out = append(out, ttsVoiceInfo{
+				ID: name, Lang: lang, Label: name, Engine: "piper", Path: onnx,
+			})
+			continue
+		}
+		if !strings.HasSuffix(name, ".onnx") {
+			continue
+		}
+		id := strings.TrimSuffix(name, ".onnx")
+		out = append(out, ttsVoiceInfo{
+			ID: id, Lang: langFromPiperID(id), Label: id, Engine: "piper",
+			Path: filepath.Join(dir, name),
+		})
+	}
+	return out
+}
+
+func findONNX(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".onnx") {
+			return filepath.Join(dir, e.Name())
+		}
+	}
+	return ""
+}
+
+func langFromPiperID(id string) string {
+	// en_US-lessac-medium → en-US
+	parts := strings.SplitN(id, "-", 2)
+	if len(parts) == 0 {
+		return "en-US"
+	}
+	return strings.ReplaceAll(parts[0], "_", "-")
+}
+
+func listEspeakVoices() []ttsVoiceInfo {
+	bin := lookPath("espeak-ng", "espeak")
+	if bin == "" {
+		return nil
+	}
+	cmd := exec.Command(bin, "--voices")
+	out, err := cmd.Output()
+	if err != nil {
+		return defaultEspeakVoices()
+	}
+	var voices []ttsVoiceInfo
+	for i, line := range strings.Split(string(out), "\n") {
+		if i == 0 || strings.TrimSpace(line) == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		// Pty Language Age/Gender VoiceName ...
+		lang := fields[1]
+		name := fields[3]
+		voices = append(voices, ttsVoiceInfo{
+			ID: name, Lang: normalizeEspeakLang(lang), Label: name + " (" + lang + ")", Engine: "espeak-ng",
+		})
+	}
+	if len(voices) == 0 {
+		return defaultEspeakVoices()
+	}
+	return voices
+}
+
+func defaultEspeakVoices() []ttsVoiceInfo {
+	return []ttsVoiceInfo{
+		{ID: "en", Lang: "en", Label: "English", Engine: "espeak-ng"},
+		{ID: "en-us", Lang: "en-US", Label: "English (US)", Engine: "espeak-ng"},
+		{ID: "zh", Lang: "zh", Label: "Chinese", Engine: "espeak-ng"},
+		{ID: "ja", Lang: "ja", Label: "Japanese", Engine: "espeak-ng"},
+		{ID: "ko", Lang: "ko", Label: "Korean", Engine: "espeak-ng"},
+		{ID: "de", Lang: "de", Label: "German", Engine: "espeak-ng"},
+		{ID: "fr", Lang: "fr", Label: "French", Engine: "espeak-ng"},
+		{ID: "es", Lang: "es", Label: "Spanish", Engine: "espeak-ng"},
+		{ID: "ru", Lang: "ru", Label: "Russian", Engine: "espeak-ng"},
+	}
+}
+
+func normalizeEspeakLang(lang string) string {
+	lang = strings.ReplaceAll(lang, "_", "-")
+	parts := strings.Split(lang, "-")
+	if len(parts) >= 2 {
+		return parts[0] + "-" + strings.ToUpper(parts[1])
+	}
+	return lang
+}
+
+func listSayVoices() []ttsVoiceInfo {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	out, err := exec.Command("say", "-v", "?").Output()
+	if err != nil {
+		return nil
+	}
+	var voices []ttsVoiceInfo
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		name := fields[0]
+		lang := fields[1]
+		voices = append(voices, ttsVoiceInfo{
+			ID: name, Lang: lang, Label: name + " (" + lang + ")", Engine: "say",
+		})
+	}
+	return voices
+}
+
+func listAllVoices() []ttsVoiceInfo {
+	var out []ttsVoiceInfo
+	out = append(out, listPiperVoices()...)
+	out = append(out, listEspeakVoices()...)
+	out = append(out, listSayVoices()...)
+	if runtime.GOOS == "windows" {
+		out = append(out, ttsVoiceInfo{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"})
+	}
+	return out
+}
+
+func pickVoice(voices []ttsVoiceInfo, lang, want string) ttsVoiceInfo {
+	want = strings.TrimSpace(want)
+	if want != "" {
+		for _, v := range voices {
+			if strings.EqualFold(v.ID, want) {
+				return v
+			}
+		}
+	}
+	lang = strings.ToLower(strings.ReplaceAll(lang, "_", "-"))
+	base := strings.Split(lang, "-")[0]
+	var baseHit *ttsVoiceInfo
+	for i := range voices {
+		v := &voices[i]
+		vl := strings.ToLower(strings.ReplaceAll(v.Lang, "_", "-"))
+		if vl == lang || strings.HasPrefix(vl, lang) {
+			return *v
+		}
+		if baseHit == nil && (vl == base || strings.HasPrefix(vl, base+"-") || strings.HasPrefix(vl, base+"_")) {
+			baseHit = v
+		}
+	}
+	if baseHit != nil {
+		return *baseHit
+	}
+	if len(voices) > 0 {
+		return voices[0]
+	}
+	return ttsVoiceInfo{}
+}
+
+func espeakVoiceForLang(lang string) string {
+	lang = strings.ToLower(strings.ReplaceAll(lang, "_", "-"))
+	base := strings.Split(lang, "-")[0]
+	switch base {
+	case "zh", "cmn":
+		return "zh"
+	case "ja":
+		return "ja"
+	case "ko":
+		return "ko"
+	case "en":
+		if strings.Contains(lang, "gb") || strings.Contains(lang, "uk") {
+			return "en-gb"
+		}
+		return "en-us"
+	default:
+		if base != "" {
+			return base
+		}
+		return "en"
+	}
+}
+
+func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoice string, engine string, err error) {
+	text = normalizeTTSText(text)
+	if text == "" {
+		return nil, "", "", fmt.Errorf("empty text")
+	}
+	lang = resolveLang(lang, text)
+	rate = parseTTSRate(rate)
+
+	eng := preferredAudioEngine()
+	if eng == "" {
+		return nil, "", "", fmt.Errorf("no TTS engine that can export audio; install espeak-ng or piper (see /tts/engines)")
+	}
+
+	tmpDir, err := os.MkdirTemp("", "pkrss-tts-*")
+	if err != nil {
+		return nil, "", "", err
+	}
+	defer os.RemoveAll(tmpDir)
+	outPath := filepath.Join(tmpDir, "out.wav")
+
+	switch eng {
+	case "piper":
+		voices := listPiperVoices()
+		v := pickVoice(voices, lang, voice)
+		if v.Path == "" {
+			return nil, "", "piper", fmt.Errorf("no piper model installed; download one from the control panel")
+		}
+		bin := lookPath(piperBinName)
+		if bin == "" {
+			bin = filepath.Join(dataDir(), "bin", piperBinName)
+		}
+		cmd := exec.Command(bin, "--model", v.Path, "--output_file", outPath)
+		cmd.Stdin = strings.NewReader(text)
+		if rate != 1 {
+			// piper --length_scale: lower = faster; inverse of rate
+			cmd.Args = append(cmd.Args, "--length_scale", strconv.FormatFloat(1/rate, 'f', 3, 64))
+		}
+		if out, runErr := cmd.CombinedOutput(); runErr != nil {
+			return nil, v.ID, "piper", fmt.Errorf("piper: %v (%s)", runErr, strings.TrimSpace(string(out)))
+		}
+		b, readErr := os.ReadFile(outPath)
+		return b, v.ID, "piper", readErr
+
+	case "espeak-ng":
+		bin := lookPath("espeak-ng", "espeak")
+		vName := voice
+		if vName == "" {
+			vName = espeakVoiceForLang(lang)
+		}
+		wpm := int(175 * rate)
+		if wpm < 80 {
+			wpm = 80
+		}
+		if wpm > 450 {
+			wpm = 450
+		}
+		cmd := exec.Command(bin, "-v", vName, "-s", strconv.Itoa(wpm), "-w", outPath, text)
+		if out, runErr := cmd.CombinedOutput(); runErr != nil {
+			return nil, vName, "espeak-ng", fmt.Errorf("espeak: %v (%s)", runErr, strings.TrimSpace(string(out)))
+		}
+		b, readErr := os.ReadFile(outPath)
+		return b, vName, "espeak-ng", readErr
+
+	case "say":
+		vName := voice
+		if vName == "" {
+			voices := listSayVoices()
+			v := pickVoice(voices, lang, "")
+			vName = v.ID
+		}
+		args := []string{}
+		if vName != "" {
+			args = append(args, "-v", vName)
+		}
+		if rate > 0 {
+			args = append(args, "-r", strconv.Itoa(int(180*rate)))
+		}
+		// CAF/AIFF; request WAV when supported
+		args = append(args, "-o", outPath, "--data-format=LEI16@22050", text)
+		cmd := exec.Command("say", args...)
+		if out, runErr := cmd.CombinedOutput(); runErr != nil {
+			// fallback without data-format
+			args2 := []string{}
+			if vName != "" {
+				args2 = append(args2, "-v", vName)
+			}
+			aiff := filepath.Join(tmpDir, "out.aiff")
+			args2 = append(args2, "-o", aiff, text)
+			if out2, err2 := exec.Command("say", args2...).CombinedOutput(); err2 != nil {
+				return nil, vName, "say", fmt.Errorf("say: %v (%s / %s)", err2, strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
+			}
+			// try afconvert to wav
+			if err3 := exec.Command("afconvert", "-f", "WAVE", "-d", "LEI16", aiff, outPath).Run(); err3 != nil {
+				b, _ := os.ReadFile(aiff)
+				return b, vName, "say", nil // aiff bytes; still playable in some browsers poorly
+			}
+		}
+		b, readErr := os.ReadFile(outPath)
+		return b, vName, "say", readErr
+
+	case "sapi":
+		vName := voice
+		if vName == "" {
+			vName = "default"
+		}
+		psRate := 0
+		if rate > 0 {
+			psRate = int((rate - 1.0) * 5)
+			if psRate < -10 {
+				psRate = -10
+			} else if psRate > 10 {
+				psRate = 10
+			}
+		}
+		escaped := strings.ReplaceAll(text, "'", "''")
+		escapedPath := strings.ReplaceAll(outPath, "'", "''")
+		voiceLine := ""
+		if voice != "" && !strings.EqualFold(voice, "default") {
+			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(voice, "'", "''"))
+		}
+		script := fmt.Sprintf(
+			"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.SetOutputToWaveFile('%s'); $s.Speak('%s'); $s.Dispose()",
+			psRate, voiceLine, escapedPath, escaped,
+		)
+		if out, runErr := exec.Command("powershell", "-NoProfile", "-Command", script).CombinedOutput(); runErr != nil {
+			return nil, vName, "sapi", fmt.Errorf("sapi: %v (%s)", runErr, strings.TrimSpace(string(out)))
+		}
+		b, readErr := os.ReadFile(outPath)
+		return b, vName, "sapi", readErr
+	}
+	return nil, "", eng, fmt.Errorf("unsupported engine %s", eng)
+}
+
+func speakSystemTTS(text string, lang string, voice string, rate float64) error {
+	text = normalizeTTSText(text)
+	if text == "" {
+		return fmt.Errorf("empty text")
+	}
+	lang = resolveLang(lang, text)
+	rate = parseTTSRate(rate)
+
+	switch runtime.GOOS {
+	case "darwin":
+		args := []string{}
+		if voice != "" {
+			args = append(args, "-v", voice)
+		} else {
+			voices := listSayVoices()
+			v := pickVoice(voices, lang, "")
+			if v.ID != "" {
+				args = append(args, "-v", v.ID)
+			}
+		}
+		if rate > 0 {
+			args = append(args, "-r", strconv.Itoa(int(180*rate)))
+		}
+		args = append(args, text)
+		return exec.Command("say", args...).Run()
+
+	case "windows":
+		escaped := strings.ReplaceAll(text, "'", "''")
+		psRate := 0
+		if rate > 0 {
+			psRate = int((rate - 1.0) * 5)
+			if psRate < -10 {
+				psRate = -10
+			} else if psRate > 10 {
+				psRate = 10
+			}
+		}
+		voiceLine := ""
+		if voice != "" && !strings.EqualFold(voice, "default") {
+			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(voice, "'", "''"))
+		}
+		script := fmt.Sprintf(
+			"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.Speak('%s')",
+			psRate, voiceLine, escaped,
+		)
+		return exec.Command("powershell", "-NoProfile", "-Command", script).Run()
+
+	default:
+		if bin := lookPath("espeak-ng", "espeak"); bin != "" {
+			vName := voice
+			if vName == "" {
+				vName = espeakVoiceForLang(lang)
+			}
+			wpm := int(175 * rate)
+			return exec.Command(bin, "-v", vName, "-s", strconv.Itoa(wpm), text).Run()
+		}
+		if _, err := exec.LookPath("spd-say"); err == nil {
+			return exec.Command("spd-say", text).Run()
+		}
+		return fmt.Errorf("no local TTS engine; install espeak-ng")
+	}
+}
+
+func parseTTSFromRequest(r *http.Request) (ttsRequest, error) {
+	var req ttsRequest
+	if r.Method == http.MethodPost && strings.Contains(r.Header.Get("Content-Type"), "json") {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return req, fmt.Errorf("invalid json body")
+		}
+	} else {
+		_ = r.ParseForm()
+		req.Text = firstNonEmpty(r.FormValue("text"), r.FormValue("q"))
+		req.Lang = r.FormValue("lang")
+		req.Voice = firstNonEmpty(r.FormValue("voice"), r.FormValue("v"))
+		if s := r.FormValue("rate"); s != "" {
+			if f, err := strconv.ParseFloat(s, 64); err == nil {
+				req.Rate = f
+			}
+		}
+		if s := r.FormValue("speed"); s != "" && req.Rate == 0 {
+			if f, err := strconv.ParseFloat(s, 64); err == nil {
+				req.Rate = f
+			}
+		}
+	}
+	if req.Text == "" {
+		req.Text = req.Q
+	}
+	return req, nil
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func handleTTSAudio(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	req, err := parseTTSFromRequest(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	wav, usedVoice, engine, err := synthesizeWAV(req.Text, req.Lang, req.Voice, req.Rate)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error":   "tts_unavailable",
+			"message": err.Error(),
+		})
+		return
+	}
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("X-TTS-Engine", engine)
+	w.Header().Set("X-TTS-Voice", usedVoice)
+	w.Header().Set("X-TTS-Lang", resolveLang(req.Lang, req.Text))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(wav)
+}
+
+func handleSpeak(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	req, err := parseTTSFromRequest(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	go func() {
+		if err := speakSystemTTS(req.Text, req.Lang, req.Voice, req.Rate); err != nil {
+			log.Printf("TTS speak error: %v", err)
+		}
+	}()
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued"})
+}
+
+func handleTTSVoices(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"voices": listAllVoices(),
+		"engine": preferredAudioEngine(),
+	})
+}
+
+func handleTTSEngines(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"os":             runtime.GOOS,
+		"engines":        listEngines(),
+		"audioEngine":    preferredAudioEngine(),
+		"piperModelsDir": piperModelsDir(),
+		"models":         curatedPiperModels,
+		"installedPiper": listPiperVoices(),
+		"newsUrl":        "http://127.0.0.1:18080/tts?text={text}&lang={lang}",
+	})
+}
+
+func handleTTSModelDownload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
+		http.Error(w, "invalid json: need {id}", http.StatusBadRequest)
+		return
+	}
+	var spec *piperModelSpec
+	for i := range curatedPiperModels {
+		if curatedPiperModels[i].ID == body.ID {
+			spec = &curatedPiperModels[i]
+			break
+		}
+	}
+	if spec == nil {
+		http.Error(w, "unknown model id", http.StatusBadRequest)
+		return
+	}
+	dest := filepath.Join(piperModelsDir(), spec.ID+".onnx")
+	jsonURL := strings.TrimSuffix(spec.URL, ".onnx") + ".onnx.json"
+	jsonDest := dest + ".json"
+
+	if err := downloadFile(spec.URL, dest); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	// config json is required by piper
+	if err := downloadFile(jsonURL, jsonDest); err != nil {
+		log.Printf("piper model json download: %v", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "ok",
+		"id":     spec.ID,
+		"path":   dest,
+	})
+}
+
+func downloadFile(url, dest string) error {
+	_ = os.MkdirAll(filepath.Dir(dest), 0o755)
+	tmp := dest + ".partial"
+	client := &http.Client{Timeout: 10 * time.Minute}
+	resp, err := client.Get(url)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d for %s", resp.StatusCode, url)
+	}
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(f, resp.Body)
+	closeErr := f.Close()
+	if copyErr != nil {
+		_ = os.Remove(tmp)
+		return copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmp)
+		return closeErr
+	}
+	return os.Rename(tmp, dest)
+}

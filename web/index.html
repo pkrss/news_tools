@@ -36,7 +36,7 @@
     }
 
     .wrap {
-      max-width: 720px;
+      max-width: 760px;
       margin: 0 auto;
       padding: 2.5rem 1.25rem 4rem;
     }
@@ -50,7 +50,7 @@
     header p {
       margin: 0.4rem 0 0;
       color: var(--muted);
-      max-width: 36rem;
+      max-width: 40rem;
     }
 
     .status-row {
@@ -89,6 +89,12 @@
       color: var(--muted);
       font-size: 0.88rem;
     }
+    section .hint code, .inline-code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.78rem;
+      color: var(--ink);
+      word-break: break-all;
+    }
 
     .row {
       display: flex;
@@ -114,11 +120,7 @@
       height: 28px;
       flex-shrink: 0;
     }
-    .switch input {
-      opacity: 0;
-      width: 0;
-      height: 0;
-    }
+    .switch input { opacity: 0; width: 0; height: 0; }
     .switch span {
       position: absolute;
       inset: 0;
@@ -179,7 +181,15 @@
       font-size: 0.85rem;
       color: var(--muted);
     }
-    input[type="text"], textarea {
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    @media (max-width: 560px) {
+      .grid2 { grid-template-columns: 1fr; }
+    }
+    input[type="text"], textarea, select {
       width: 100%;
       padding: 0.65rem 0.75rem;
       border-radius: 8px;
@@ -188,7 +198,7 @@
       color: var(--ink);
       font: inherit;
     }
-    input[type="text"]:focus, textarea:focus {
+    input[type="text"]:focus, textarea:focus, select:focus {
       outline: 2px solid var(--focus);
       outline-offset: 1px;
       border-color: var(--accent);
@@ -240,13 +250,83 @@
       word-break: break-word;
       color: var(--muted);
     }
+
+    .engine-list { display: grid; gap: 0.65rem; margin-bottom: 1rem; }
+    .engine {
+      padding: 0.75rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--bg0);
+    }
+    .engine-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .engine h3 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.15rem 0.45rem;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .badge.ok {
+      color: var(--ok);
+      border-color: color-mix(in srgb, var(--ok) 50%, var(--line));
+    }
+    .badge.warn {
+      color: var(--warn);
+      border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
+    }
+    .engine p {
+      margin: 0.35rem 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .engine pre {
+      margin: 0.5rem 0 0;
+      padding: 0.55rem 0.65rem;
+      border-radius: 6px;
+      background: #0a0e13;
+      border: 1px solid var(--line);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.72rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--ink);
+    }
+    .model-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.55rem 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 0.88rem;
+    }
+    .model-row:last-child { border-bottom: 0; }
+    .model-meta { color: var(--muted); font-size: 0.78rem; }
+    .url-box {
+      display: flex;
+      gap: 0.5rem;
+      align-items: stretch;
+    }
+    .url-box input { flex: 1; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
       <h1>PKRSS Local Helper</h1>
-      <p>Control panel for the local CORS proxy and system TTS used by news.pkrss.com.</p>
+      <p>Control panel for the local CORS proxy and TTS used by news.pkrss.com. Choose a system engine, install the recommended package, or download a small Piper model.</p>
       <div class="status-row">
         <span class="dot" id="healthDot"></span>
         <span id="healthText">Checking service…</span>
@@ -288,14 +368,60 @@
     </section>
 
     <section>
+      <h2>TTS engines</h2>
+      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper).</p>
+      <div class="engine-list" id="engineList"></div>
+      <p class="hint" id="audioEngineHint"></p>
+      <div class="actions">
+        <button type="button" class="secondary" id="refreshEngines">Refresh engines</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Piper small models</h2>
+      <p class="hint">Optional neural voices. Install the Piper binary first, then download a model into <code id="piperDir">~/.local/share/pkrss-helper/piper</code>.</p>
+      <div id="modelList"></div>
+      <p class="hint" style="margin-top:0.75rem">Also see <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">rhasspy/piper</a> and voice packs on Hugging Face.</p>
+    </section>
+
+    <section>
       <h2>Text to speech</h2>
-      <p class="hint">Queue speech via the system TTS engine.</p>
+      <p class="hint">Test local playback or fetch WAV audio (same API news uses).</p>
       <div class="field">
         <label for="ttsText">Text</label>
         <textarea id="ttsText" placeholder="Hello from PKRSS local helper"></textarea>
       </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="ttsLang">Language</label>
+          <select id="ttsLang">
+            <option value="auto">auto</option>
+            <option value="en-US">en-US</option>
+            <option value="zh-CN">zh-CN</option>
+            <option value="ja-JP">ja-JP</option>
+            <option value="ko-KR">ko-KR</option>
+            <option value="de-DE">de-DE</option>
+            <option value="fr-FR">fr-FR</option>
+            <option value="es-ES">es-ES</option>
+            <option value="ru-RU">ru-RU</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ttsVoice">Voice</label>
+          <select id="ttsVoice">
+            <option value="">auto (match language)</option>
+          </select>
+        </div>
+      </div>
       <div class="actions">
-        <button type="button" id="speakBtn">Speak</button>
+        <button type="button" id="speakBtn">Speak locally</button>
+        <button type="button" class="secondary" id="audioBtn">Play network audio</button>
+      </div>
+      <audio id="ttsAudio" controls style="width:100%; margin-top:0.85rem; display:none"></audio>
+      <p class="hint" style="margin-top:1rem">News custom speak URL / Local helper provider:</p>
+      <div class="url-box">
+        <input type="text" id="newsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
+        <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
     </section>
   </div>
@@ -303,6 +429,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const logEl = $("log");
+    let lastEngines = null;
 
     function log(msg) {
       const ts = new Date().toLocaleTimeString();
@@ -362,8 +489,147 @@
       } catch { /* ignore */ }
     }
 
+    function renderEngines(data) {
+      lastEngines = data;
+      const list = $("engineList");
+      list.innerHTML = "";
+      (data.engines || []).forEach((e) => {
+        const el = document.createElement("div");
+        el.className = "engine";
+        const badgeClass = e.installed ? "ok" : (e.recommended ? "warn" : "");
+        const badgeText = e.installed ? "installed" : "not installed";
+        const caps = [
+          e.canAudio ? "WAV audio" : null,
+          e.canSpeak ? "local speak" : null,
+          e.recommended ? "recommended" : null,
+        ].filter(Boolean).join(" · ");
+        let install = "";
+        if (!e.installed && e.install && e.install.length) {
+          install = `<pre>${e.install.map((c) => escapeHtml(c)).join("\n")}</pre>
+            <div class="actions" style="margin-top:0.5rem">
+              <button type="button" class="secondary" data-copy-install="${escapeAttr(e.id)}">Copy install</button>
+            </div>`;
+        }
+        el.innerHTML = `
+          <div class="engine-top">
+            <h3>${escapeHtml(e.label)}</h3>
+            <span class="badge ${badgeClass}">${badgeText}</span>
+          </div>
+          <p>${escapeHtml(e.hint || "")}${caps ? " · " + escapeHtml(caps) : ""}</p>
+          ${install}`;
+        list.appendChild(el);
+      });
+      list.querySelectorAll("[data-copy-install]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-copy-install");
+          const eng = (data.engines || []).find((x) => x.id === id);
+          if (!eng) return;
+          navigator.clipboard.writeText((eng.install || []).join("\n")).then(
+            () => log(`Copied install for ${eng.label}`),
+            () => log("Clipboard failed")
+          );
+        });
+      });
+      const ae = data.audioEngine || "(none)";
+      $("audioEngineHint").textContent = `Active audio engine: ${ae}. OS: ${data.os || "?"}`;
+      if (data.piperModelsDir) $("piperDir").textContent = data.piperModelsDir;
+      if (data.newsUrl) $("newsUrl").value = data.newsUrl;
+
+      const installed = new Set((data.installedPiper || []).map((v) => v.id));
+      const models = $("modelList");
+      models.innerHTML = "";
+      (data.models || []).forEach((m) => {
+        const row = document.createElement("div");
+        row.className = "model-row";
+        const ready = installed.has(m.id);
+        row.innerHTML = `
+          <div>
+            <div>${escapeHtml(m.label)}</div>
+            <div class="model-meta">${escapeHtml(m.id)} · ${escapeHtml(m.lang)} · ${escapeHtml(m.sizeHint || "")}${ready ? " · ready" : ""}</div>
+          </div>
+          <button type="button" class="secondary" data-dl="${escapeAttr(m.id)}" ${ready ? "disabled" : ""}>${ready ? "Installed" : "Download"}</button>`;
+        models.appendChild(row);
+      });
+      models.querySelectorAll("[data-dl]").forEach((btn) => {
+        btn.addEventListener("click", () => downloadModel(btn.getAttribute("data-dl"), btn));
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+    function escapeAttr(s) {
+      return escapeHtml(s).replace(/'/g, "&#39;");
+    }
+
+    async function downloadModel(id, btn) {
+      if (!id) return;
+      btn.disabled = true;
+      btn.textContent = "Downloading…";
+      log(`Downloading Piper model ${id}…`);
+      try {
+        const r = await fetch("/tts/models/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || r.status);
+        log(`Model saved: ${j.path || id}`);
+        await loadEngines();
+        await loadVoices();
+      } catch (e) {
+        log("Model download failed: " + e.message);
+        btn.disabled = false;
+        btn.textContent = "Download";
+      }
+    }
+
+    async function loadEngines() {
+      const r = await fetch("/tts/engines");
+      const j = await r.json();
+      renderEngines(j);
+    }
+
+    async function loadVoices() {
+      const r = await fetch("/tts/voices");
+      const j = await r.json();
+      const sel = $("ttsVoice");
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">auto (match language)</option>`;
+      (j.voices || []).forEach((v) => {
+        const opt = document.createElement("option");
+        opt.value = v.id;
+        opt.textContent = `${v.label} · ${v.engine}`;
+        sel.appendChild(opt);
+      });
+      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    }
+
+    function ttsPayload() {
+      return {
+        text: $("ttsText").value.trim(),
+        lang: $("ttsLang").value || "auto",
+        voice: $("ttsVoice").value || "",
+        rate: 1,
+      };
+    }
+
     $("humanInteract").addEventListener("change", saveSettings);
     $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
+    $("refreshEngines").addEventListener("click", () => {
+      loadEngines().then(loadVoices).catch((e) => log(e.message));
+    });
+    $("copyNewsUrl").addEventListener("click", () => {
+      navigator.clipboard.writeText($("newsUrl").value).then(
+        () => log("Copied news TTS URL"),
+        () => log("Clipboard failed")
+      );
+    });
 
     $("fetchRss").addEventListener("click", async () => {
       const url = $("rssUrl").value.trim();
@@ -393,23 +659,52 @@
     });
 
     $("speakBtn").addEventListener("click", async () => {
-      const text = $("ttsText").value.trim();
-      if (!text) { log("Enter text to speak"); return; }
+      const body = ttsPayload();
+      if (!body.text) { log("Enter text to speak"); return; }
       try {
         const r = await fetch("/tts/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, rate: 1 }),
+          body: JSON.stringify(body),
         });
         const j = await r.json();
-        log(`TTS ${j.status || r.status}`);
+        log(`TTS speak ${j.status || r.status}`);
       } catch (e) {
-        log("TTS failed: " + e.message);
+        log("TTS speak failed: " + e.message);
+      }
+    });
+
+    $("audioBtn").addEventListener("click", async () => {
+      const body = ttsPayload();
+      if (!body.text) { log("Enter text"); return; }
+      $("audioBtn").disabled = true;
+      try {
+        const r = await fetch("/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          throw new Error(j.message || j.error || `HTTP ${r.status}`);
+        }
+        const blob = await r.blob();
+        const audio = $("ttsAudio");
+        if (audio.src) URL.revokeObjectURL(audio.src);
+        audio.src = URL.createObjectURL(blob);
+        audio.style.display = "block";
+        await audio.play();
+        log(`Audio OK · ${r.headers.get("X-TTS-Engine") || "?"} · ${r.headers.get("X-TTS-Voice") || ""} · ${blob.size} bytes`);
+      } catch (e) {
+        log("Network audio failed: " + e.message);
+      } finally {
+        $("audioBtn").disabled = false;
       }
     });
 
     refreshHealth();
     loadSettings().catch((e) => log("Settings load failed: " + e.message));
+    loadEngines().then(loadVoices).catch((e) => log("Engines load failed: " + e.message));
     setInterval(refreshHealth, 8000);
     setInterval(pollStatus, 1500);
   </script>

@@ -3,7 +3,6 @@ package main
 import (
 	"embed"
 	"encoding/json"
-	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -11,7 +10,6 @@ import (
 	"net/url"
 	"os/exec"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -19,15 +17,9 @@ import (
 //go:embed web/*
 var webFS embed.FS
 
-type SpeakRequest struct {
-	Text string  `json:"text"`
-	Lang string  `json:"lang"`
-	Rate float64 `json:"rate"`
-}
-
 var (
-	appSettings = newSettingsStore()
-	appJar      = newCookieJar()
+	appSettings  = newSettingsStore()
+	appJar       = newCookieJar()
 	appChallenge challengeState
 )
 
@@ -35,7 +27,10 @@ func withCORS(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		// Chrome Private Network Access: https://news.pkrss.com → http://127.0.0.1
+		w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		w.Header().Set("Access-Control-Expose-Headers", "X-TTS-Engine, X-TTS-Voice, X-TTS-Lang")
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
@@ -168,70 +163,6 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-func speakSystemTTS(text string, rate float64) error {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return fmt.Errorf("empty text")
-	}
-	text = strings.ReplaceAll(text, "\r", " ")
-	text = strings.ReplaceAll(text, "\n", " ")
-
-	switch runtime.GOOS {
-	case "darwin":
-		args := []string{}
-		if rate > 0 {
-			wpm := int(180 * rate)
-			args = append(args, "-r", strconv.Itoa(wpm))
-		}
-		args = append(args, text)
-		return exec.Command("say", args...).Run()
-
-	case "windows":
-		escaped := strings.ReplaceAll(text, "'", "''")
-		psRate := 0
-		if rate > 0 {
-			psRate = int((rate - 1.0) * 5)
-			if psRate < -10 {
-				psRate = -10
-			} else if psRate > 10 {
-				psRate = 10
-			}
-		}
-		script := fmt.Sprintf(
-			"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; $s.Speak('%s')",
-			psRate, escaped,
-		)
-		return exec.Command("powershell", "-NoProfile", "-Command", script).Run()
-
-	default:
-		if _, err := exec.LookPath("spd-say"); err == nil {
-			return exec.Command("spd-say", text).Run()
-		}
-		return exec.Command("espeak", text).Run()
-	}
-}
-
-func handleSpeak(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req SpeakRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid json body", http.StatusBadRequest)
-		return
-	}
-
-	go func() {
-		if err := speakSystemTTS(req.Text, req.Rate); err != nil {
-			log.Printf("TTS error: %v", err)
-		}
-	}()
-
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued"})
-}
-
 func openBrowser(url string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -252,7 +183,11 @@ func main() {
 	mux.HandleFunc("/api/settings", withCORS(handleSettings))
 	mux.HandleFunc("/api/status", withCORS(handleStatus))
 	mux.HandleFunc("/rss", withCORS(handleRSS))
+	mux.HandleFunc("/tts", withCORS(handleTTSAudio))
 	mux.HandleFunc("/tts/speak", withCORS(handleSpeak))
+	mux.HandleFunc("/tts/voices", withCORS(handleTTSVoices))
+	mux.HandleFunc("/tts/engines", withCORS(handleTTSEngines))
+	mux.HandleFunc("/tts/models/download", withCORS(handleTTSModelDownload))
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
 		log.Fatal(err)
