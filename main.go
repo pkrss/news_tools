@@ -118,6 +118,16 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if blocked, reason := s.corsTempBlocked(host); blocked {
+		appLogs.Emit("warn", "proxy", "RSS blocked by temp "+reason+": "+host)
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":   "host_temp_blocked",
+			"message": "URL host temporarily blocked (" + reason + ")",
+			"host":    host,
+			"reason":  reason,
+		})
+		return
+	}
 
 	appLogs.Emit("info", "proxy", "RSS GET "+parsed.String())
 	client := outboundClient(15*time.Second, appJar)
@@ -157,6 +167,9 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		appLogs.Emit("warn", "proxy", "Cloudflare challenge — opening browser: "+parsed.String())
 		if err := waitCloudflareInBrowser(r.Context(), parsed.String(), appJar, &appChallenge); err != nil {
 			appLogs.Emit("error", "proxy", "Cloudflare verification failed: "+err.Error())
+			if appSettings.addCorsBlockHumanFail(host) {
+				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
+			}
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error":   "cloudflare_challenge_failed",
 				"message": err.Error(),
@@ -181,6 +194,9 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		}
 		if isCloudflareChallenge(resp2.StatusCode, resp2.Header, body) {
 			appLogs.Emit("error", "proxy", "Still blocked after verification: "+parsed.String())
+			if appSettings.addCorsBlockHumanFail(host) {
+				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
+			}
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error":   "cloudflare_challenge_persisted",
 				"message": "Still blocked after verification; try again",
@@ -189,6 +205,12 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resp = resp2
+	}
+
+	if resp.StatusCode == http.StatusNotFound {
+		if appSettings.addCorsBlock404(host) {
+			appLogs.Emit("warn", "proxy", "temp block 404: "+host)
+		}
 	}
 
 	appLogs.Emit("info", "proxy", "RSS "+resp.Status+" · "+strconv.Itoa(len(body))+" bytes · "+parsed.Host)

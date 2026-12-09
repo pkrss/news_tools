@@ -10,39 +10,58 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
+// CorsTempBlock is a timed host block (unix seconds until expiry).
+type CorsTempBlock struct {
+	Host  string `json:"host"`
+	Until int64  `json:"until"`
+}
+
 type Settings struct {
-	APIPrefix             string   `json:"apiPrefix"`
-	APIKey                string   `json:"apiKey"`
-	AdminUser             string   `json:"adminUser"`
-	AdminPassword         string   `json:"adminPassword"`
-	HumanInteract         bool     `json:"humanInteract"`
-	CorsBlacklistEnabled  bool     `json:"corsBlacklistEnabled"`
-	CorsWhitelistEnabled  bool     `json:"corsWhitelistEnabled"`
-	CorsBlacklist         []string `json:"corsBlacklist"`
-	CorsWhitelist         []string `json:"corsWhitelist"`
-	RateLimitEnabled      bool     `json:"rateLimitEnabled"`
-	RateLimitPerMinute    int      `json:"rateLimitPerMinute"`
-	ProxyEnabled          bool     `json:"proxyEnabled"`
-	ProxyURL              string   `json:"proxyURL"`
+	APIPrefix                 string          `json:"apiPrefix"`
+	APIKey                    string          `json:"apiKey"`
+	AdminUser                 string          `json:"adminUser"`
+	AdminPassword             string          `json:"adminPassword"`
+	HumanInteract             bool            `json:"humanInteract"`
+	CorsBlacklistEnabled      bool            `json:"corsBlacklistEnabled"`
+	CorsWhitelistEnabled      bool            `json:"corsWhitelistEnabled"`
+	CorsBlacklist             []string        `json:"corsBlacklist"`
+	CorsWhitelist             []string        `json:"corsWhitelist"`
+	CorsBlock404Enabled       bool            `json:"corsBlock404Enabled"`
+	CorsBlock404Hours         int             `json:"corsBlock404Hours"`
+	CorsBlock404List          []CorsTempBlock `json:"corsBlock404List"`
+	CorsBlockHumanFailEnabled bool            `json:"corsBlockHumanFailEnabled"`
+	CorsBlockHumanFailHours   int             `json:"corsBlockHumanFailHours"`
+	CorsBlockHumanFailList    []CorsTempBlock `json:"corsBlockHumanFailList"`
+	RateLimitEnabled          bool            `json:"rateLimitEnabled"`
+	RateLimitPerMinute        int             `json:"rateLimitPerMinute"`
+	ProxyEnabled              bool            `json:"proxyEnabled"`
+	ProxyURL                  string          `json:"proxyURL"`
 }
 
 func defaultSettings() Settings {
 	return Settings{
-		APIPrefix:            "rss_api",
-		APIKey:               randomAPIKey(),
-		AdminUser:            "",
-		AdminPassword:        "",
-		HumanInteract:        true,
-		CorsBlacklistEnabled: false,
-		CorsWhitelistEnabled: false,
-		CorsBlacklist:        nil,
-		CorsWhitelist:        nil,
-		RateLimitEnabled:     false,
-		RateLimitPerMinute:   60,
-		ProxyEnabled:         false,
-		ProxyURL:             "",
+		APIPrefix:                 "rss_api",
+		APIKey:                    randomAPIKey(),
+		AdminUser:                 "",
+		AdminPassword:             "",
+		HumanInteract:             true,
+		CorsBlacklistEnabled:      false,
+		CorsWhitelistEnabled:      false,
+		CorsBlacklist:             nil,
+		CorsWhitelist:             nil,
+		CorsBlock404Enabled:       false,
+		CorsBlock404Hours:         72,
+		CorsBlock404List:          nil,
+		CorsBlockHumanFailEnabled: false,
+		CorsBlockHumanFailHours:   72,
+		CorsBlockHumanFailList:    nil,
+		RateLimitEnabled:          false,
+		RateLimitPerMinute:        60,
+		ProxyEnabled:              false,
+		ProxyURL:                  "",
 	}
 }
 
@@ -96,6 +115,10 @@ func normalizeSettings(s Settings) Settings {
 	}
 	out.CorsBlacklist = normalizeHostList(out.CorsBlacklist)
 	out.CorsWhitelist = normalizeHostList(out.CorsWhitelist)
+	out.CorsBlock404Hours = clampBlockHours(out.CorsBlock404Hours)
+	out.CorsBlockHumanFailHours = clampBlockHours(out.CorsBlockHumanFailHours)
+	out.CorsBlock404List = normalizeTempBlocks(out.CorsBlock404List)
+	out.CorsBlockHumanFailList = normalizeTempBlocks(out.CorsBlockHumanFailList)
 	if out.RateLimitPerMinute <= 0 {
 		out.RateLimitPerMinute = 60
 	}
@@ -134,6 +157,91 @@ func (s Settings) corsHostAllowed(host string) bool {
 		return !hostMatchesList(host, s.CorsBlacklist)
 	}
 	return true
+}
+
+func clampBlockHours(h int) int {
+	if h <= 0 {
+		return 72
+	}
+	if h > 24*365 {
+		return 24 * 365
+	}
+	return h
+}
+
+func normalizeTempBlocks(list []CorsTempBlock) []CorsTempBlock {
+	if len(list) == 0 {
+		return nil
+	}
+	now := time.Now().Unix()
+	out := make([]CorsTempBlock, 0, len(list))
+	seen := make(map[string]int, len(list))
+	for _, e := range list {
+		h := strings.ToLower(strings.TrimSpace(e.Host))
+		h = strings.TrimPrefix(h, "*.")
+		if h == "" || e.Until <= now {
+			continue
+		}
+		if i, ok := seen[h]; ok {
+			if e.Until > out[i].Until {
+				out[i].Until = e.Until
+			}
+			continue
+		}
+		seen[h] = len(out)
+		out = append(out, CorsTempBlock{Host: h, Until: e.Until})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func tempBlockActive(host string, list []CorsTempBlock) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || len(list) == 0 {
+		return false
+	}
+	now := time.Now().Unix()
+	for _, e := range list {
+		if e.Until <= now {
+			continue
+		}
+		if host == e.Host || strings.HasSuffix(host, "."+e.Host) {
+			return true
+		}
+	}
+	return false
+}
+
+// corsTempBlocked reports whether host is in an active timed block list.
+func (s Settings) corsTempBlocked(host string) (blocked bool, reason string) {
+	if s.CorsBlock404Enabled && tempBlockActive(host, s.CorsBlock404List) {
+		return true, "404"
+	}
+	if s.CorsBlockHumanFailEnabled && tempBlockActive(host, s.CorsBlockHumanFailList) {
+		return true, "human_fail"
+	}
+	return false, ""
+}
+
+func upsertTempBlock(list []CorsTempBlock, host string, hours int) []CorsTempBlock {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return list
+	}
+	hours = clampBlockHours(hours)
+	until := time.Now().Add(time.Duration(hours) * time.Hour).Unix()
+	list = normalizeTempBlocks(list)
+	for i := range list {
+		if list[i].Host == host {
+			if until > list[i].Until {
+				list[i].Until = until
+			}
+			return list
+		}
+	}
+	return append(list, CorsTempBlock{Host: host, Until: until})
 }
 
 // adminAuthEnabled is true when username or password is set.
@@ -213,6 +321,32 @@ func (st *settingsStore) set(s Settings) Settings {
 	return st.s
 }
 
+// addCorsBlock404 records a timed host block after a 404 response.
+func (st *settingsStore) addCorsBlock404(host string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.s.CorsBlock404Enabled {
+		return false
+	}
+	st.s.CorsBlock404List = upsertTempBlock(st.s.CorsBlock404List, host, st.s.CorsBlock404Hours)
+	st.s = normalizeSettings(st.s)
+	saveSettingsToDisk(st.s)
+	return true
+}
+
+// addCorsBlockHumanFail records a timed host block after human verification cancel/fail.
+func (st *settingsStore) addCorsBlockHumanFail(host string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.s.CorsBlockHumanFailEnabled {
+		return false
+	}
+	st.s.CorsBlockHumanFailList = upsertTempBlock(st.s.CorsBlockHumanFailList, host, st.s.CorsBlockHumanFailHours)
+	st.s = normalizeSettings(st.s)
+	saveSettingsToDisk(st.s)
+	return true
+}
+
 func (s Settings) summary() string {
 	parts := []string{
 		"apiPrefix=" + s.APIPrefix,
@@ -227,6 +361,12 @@ func (s Settings) summary() string {
 		parts = append(parts, "cors=blacklist:"+strconv.Itoa(len(s.CorsBlacklist)))
 	default:
 		parts = append(parts, "cors=off")
+	}
+	if s.CorsBlock404Enabled {
+		parts = append(parts, "block404="+strconv.Itoa(len(s.CorsBlock404List))+"@"+strconv.Itoa(s.CorsBlock404Hours)+"h")
+	}
+	if s.CorsBlockHumanFailEnabled {
+		parts = append(parts, "blockHumanFail="+strconv.Itoa(len(s.CorsBlockHumanFailList))+"@"+strconv.Itoa(s.CorsBlockHumanFailHours)+"h")
 	}
 	parts = append(parts, "rateLimit="+strconv.FormatBool(s.RateLimitEnabled))
 	if s.RateLimitEnabled {

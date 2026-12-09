@@ -73,7 +73,7 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
 |------|--------|--------|
 | `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Logs) |
 | `/health` | GET | Liveness |
-| `/api/settings` | GET/POST | `{apiPrefix, apiKey, adminUser, adminPassword, humanInteract, corsBlacklistEnabled, corsWhitelistEnabled, corsBlacklist, corsWhitelist, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
+| `/api/settings` | GET/POST | `{apiPrefix, apiKey, adminUser, adminPassword, humanInteract, corsBlacklistEnabled, corsWhitelistEnabled, corsBlacklist, corsWhitelist, corsBlock404Enabled, corsBlock404Hours, corsBlock404List, corsBlockHumanFailEnabled, corsBlockHumanFailHours, corsBlockHumanFailList, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
 | `/api/status` | GET | Settings + challenge state |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 
