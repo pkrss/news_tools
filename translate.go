@@ -730,7 +730,7 @@ func handleTranslateEngines(w http.ResponseWriter, r *http.Request) {
 		"engines":    engines,
 		"ready":      ready,
 		"models":     listArgosModels(),
-		"newsUrl":    "http://127.0.0.1:18080/translate",
+		"newsUrl":    "http://127.0.0.1:18080/translate?q={text}&tl={target}",
 		"venv":       argosVenvDir(),
 		"checkedAt":  time.Now().Format(time.RFC3339),
 	})

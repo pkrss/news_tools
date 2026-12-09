@@ -621,7 +621,7 @@
     <details class="fold" open>
       <summary>Translate API</summary>
       <div class="url-box">
-        <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate" />
+        <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate?q={text}&tl={target}" />
         <button type="button" class="secondary" id="copyTranslateUrl">Copy</button>
       </div>
     </details>
@@ -698,7 +698,7 @@
     <details class="fold" open>
       <summary>CORS API</summary>
       <div class="url-box">
-        <input type="text" id="newsCorsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss?url=" />
+        <input type="text" id="newsCorsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss?url=${encodeURIComponent(url)}" />
         <button type="button" class="secondary" id="copyCorsUrl">Copy</button>
       </div>
     </details>
