@@ -524,12 +524,12 @@
 
     <div class="panel active" id="panel-control" role="tabpanel">
     <section>
-      <h2>Text to speech</h2>
       <p class="hint">News custom speak URL / Local helper provider:</p>
       <div class="url-box">
         <input type="text" id="newsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
+      <h2>Text to speech</h2>
       <p class="hint">Test local playback or fetch WAV audio (same API news uses).</p>
       <div class="field">
         <label for="ttsText">Text</label>
@@ -596,12 +596,12 @@
 
     <div class="panel" id="panel-translate" role="tabpanel">
     <section>
-      <h2>Translate</h2>
       <p class="hint">News API:</p>
       <div class="url-box">
         <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate" />
         <button type="button" class="secondary" id="copyTranslateUrl">Copy</button>
       </div>
+      <h2>Translate</h2>
       <p class="hint">Offline Argos Translate for news. Choose <strong>Local helper</strong> in news Tools → Translate after installing the engine below.</p>
       <div class="field">
         <label for="trText">Text</label>
@@ -670,12 +670,12 @@
 
     <div class="panel" id="panel-cors" role="tabpanel">
     <section>
-      <h2>Human interaction</h2>
       <p class="hint">Cors API:</p>
       <div class="url-box">
         <input type="text" id="newsCorsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss?url=" />
         <button type="button" class="secondary" id="copyCorsUrl">Copy</button>
       </div>
+      <h2>Human interaction</h2>
       <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
       <div class="row">
         <div>
