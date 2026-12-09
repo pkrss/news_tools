@@ -428,29 +428,12 @@
     </header>
 
     <nav class="tabs" role="tablist">
-      <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">Control</button>
+      <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">文本转语音</button>
       <button type="button" role="tab" aria-selected="false" data-tab="cors">CORS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
     </nav>
 
     <div class="panel active" id="panel-control" role="tabpanel">
-    <section>
-      <h2>TTS engines</h2>
-      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper).</p>
-      <div class="engine-list" id="engineList"></div>
-      <p class="hint" id="audioEngineHint"></p>
-      <div class="actions">
-        <button type="button" class="secondary" id="refreshEngines">Refresh engines</button>
-      </div>
-    </section>
-
-    <section>
-      <h2>Piper small models</h2>
-      <p class="hint">Optional neural voices. Install the Piper binary first, then download a model into <code id="piperDir">~/.local/share/pkrss-helper/piper</code>.</p>
-      <div id="modelList"></div>
-      <p class="hint" style="margin-top:0.75rem">Also see <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">rhasspy/piper</a> and voice packs on Hugging Face.</p>
-    </section>
-
     <section>
       <h2>Text to speech</h2>
       <p class="hint">Test local playback or fetch WAV audio (same API news uses).</p>
@@ -490,6 +473,23 @@
         <input type="text" id="newsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
+    </section>
+
+    <section>
+      <h2>TTS engines</h2>
+      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper).</p>
+      <div class="engine-list" id="engineList"></div>
+      <p class="hint" id="audioEngineHint"></p>
+      <div class="actions">
+        <button type="button" class="secondary" id="refreshEngines">Refresh engines</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Piper small models</h2>
+      <p class="hint">Optional neural voices. Install the Piper binary first, then download a model into <code id="piperDir">~/.local/share/pkrss-helper/piper</code>.</p>
+      <div id="modelList"></div>
+      <p class="hint" style="margin-top:0.75rem">Also see <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">rhasspy/piper</a> and voice packs on Hugging Face.</p>
     </section>
     </div>
 
