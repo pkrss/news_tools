@@ -701,6 +701,11 @@
         <button type="button" class="secondary" id="clearLog">Clear log</button>
       </div>
       <pre class="log" id="log"></pre>
+      <p class="hint" style="margin-top:1rem">Cors API:</p>
+      <div class="url-box">
+        <input type="text" id="newsCorsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss?url=" />
+        <button type="button" class="secondary" id="copyCorsUrl">Copy</button>
+      </div>
     </section>
     </div>
 
@@ -1025,6 +1030,12 @@
     $("copyNewsUrl").addEventListener("click", () => {
       navigator.clipboard.writeText($("newsUrl").value).then(
         () => log("Copied news TTS URL"),
+        () => log("Clipboard failed")
+      );
+    });
+    $("copyCorsUrl").addEventListener("click", () => {
+      navigator.clipboard.writeText($("newsCorsUrl").value).then(
+        () => log("Copied Cors API URL"),
         () => log("Clipboard failed")
       );
     });
