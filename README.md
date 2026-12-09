@@ -73,9 +73,11 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
 |------|--------|--------|
 | `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Logs) |
 | `/health` | GET | Liveness |
-| `/api/settings` | GET/POST | `{apiPrefix, apiKey, humanInteract, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
+| `/api/settings` | GET/POST | `{apiPrefix, apiKey, adminUser, adminPassword, humanInteract, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
 | `/api/status` | GET | Settings + challenge state |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
+
+When **Basic → Security** has a non-empty username or password, the control panel and `/api/settings`, `/api/status`, `/api/logs/ws` require HTTP Basic Auth (`Authorization: Basic …`). News-facing APIs still use `apiKey` only.
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |
 | `/tts` | GET/POST | `{text\|q, lang?, voice?, rate?}` → `audio/wav` |
 | `/tts/speak` | POST | Queue local system speak (`loop` optional) |

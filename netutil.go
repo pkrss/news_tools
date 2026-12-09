@@ -105,6 +105,42 @@ func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func checkAdminAuth(w http.ResponseWriter, r *http.Request) bool {
+	s := appSettings.get()
+	if !s.adminAuthEnabled() {
+		return true
+	}
+	user, pass, ok := r.BasicAuth()
+	if ok && user == s.AdminUser && pass == s.AdminPassword {
+		return true
+	}
+	appLogs.Emit("warn", "settings", "admin auth rejected "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
+	w.Header().Set("WWW-Authenticate", `Basic realm="pkrss-helper"`)
+	writeJSON(w, http.StatusUnauthorized, map[string]any{
+		"error":   "unauthorized",
+		"message": "missing or invalid admin credentials",
+	})
+	return false
+}
+
+func withAdminAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !checkAdminAuth(w, r) {
+			return
+		}
+		next(w, r)
+	}
+}
+
+func withAdminAuthHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !checkAdminAuth(w, r) {
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func wrapAPI(next http.HandlerFunc) http.HandlerFunc {
 	return withCORS(withRateLimit(withAPIKey(next)))
 }

@@ -204,9 +204,9 @@ func main() {
 	addr := "127.0.0.1:18080"
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", withCORS(handleHealth))
-	mux.HandleFunc("/api/settings", withCORS(handleSettings))
-	mux.HandleFunc("/api/status", withCORS(handleStatus))
-	mux.HandleFunc("/api/logs/ws", appLogs.ServeWS)
+	mux.HandleFunc("/api/settings", withCORS(withAdminAuth(handleSettings)))
+	mux.HandleFunc("/api/status", withCORS(withAdminAuth(handleStatus)))
+	mux.HandleFunc("/api/logs/ws", withAdminAuth(appLogs.ServeWS))
 	mux.HandleFunc("/rss", wrapAPI(handleRSS))
 	mux.HandleFunc("/tts", wrapAPI(handleTTSAudio))
 	mux.HandleFunc("/tts/speak", wrapAPI(handleSpeak))
@@ -222,7 +222,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mux.Handle("/", http.FileServer(http.FS(static)))
+	mux.Handle("/", withAdminAuthHandler(http.FileServer(http.FS(static))))
 
 	log.Printf("pkrss-local-helper listening on http://%s", addr)
 	go func() {

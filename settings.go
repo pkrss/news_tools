@@ -15,6 +15,8 @@ import (
 type Settings struct {
 	APIPrefix          string `json:"apiPrefix"`
 	APIKey             string `json:"apiKey"`
+	AdminUser          string `json:"adminUser"`
+	AdminPassword      string `json:"adminPassword"`
 	HumanInteract      bool   `json:"humanInteract"`
 	RateLimitEnabled   bool   `json:"rateLimitEnabled"`
 	RateLimitPerMinute int    `json:"rateLimitPerMinute"`
@@ -26,6 +28,8 @@ func defaultSettings() Settings {
 	return Settings{
 		APIPrefix:          "rss_api",
 		APIKey:             randomAPIKey(),
+		AdminUser:          "",
+		AdminPassword:      "",
 		HumanInteract:      true,
 		RateLimitEnabled:   false,
 		RateLimitPerMinute: 60,
@@ -52,6 +56,8 @@ func normalizeSettings(s Settings) Settings {
 	out := s
 	out.APIPrefix = normalizeAPIPrefix(out.APIPrefix)
 	out.APIKey = strings.TrimSpace(out.APIKey)
+	out.AdminUser = strings.TrimSpace(out.AdminUser)
+	out.AdminPassword = strings.TrimSpace(out.AdminPassword)
 	if out.RateLimitPerMinute <= 0 {
 		out.RateLimitPerMinute = 60
 	}
@@ -65,6 +71,11 @@ func normalizeSettings(s Settings) Settings {
 		}
 	}
 	return out
+}
+
+// adminAuthEnabled is true when username or password is set.
+func (s Settings) adminAuthEnabled() bool {
+	return s.AdminUser != "" || s.AdminPassword != ""
 }
 
 func settingsPath() string {
@@ -143,6 +154,7 @@ func (s Settings) summary() string {
 	parts := []string{
 		"apiPrefix=" + s.APIPrefix,
 		"apiKey=" + strconv.FormatBool(s.APIKey != ""),
+		"adminAuth=" + strconv.FormatBool(s.adminAuthEnabled()),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"rateLimit=" + strconv.FormatBool(s.RateLimitEnabled),
 	}

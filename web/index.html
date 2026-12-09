@@ -765,6 +765,19 @@
         <input type="text" id="apiKey" placeholder="apiKey" spellcheck="false" autocomplete="off" />
       </div>
       <p class="hint">Query param <code>apiKey</code>. Generated on first run; clear and save to disable auth.</p>
+    </details>
+
+    <details class="fold" open>
+      <summary>Security</summary>
+      <p class="hint">HTTP Basic Auth for this control panel and settings APIs (<code>/api/settings</code>, <code>/api/status</code>, logs). Leave both empty to disable. Header: <code>Authorization: Basic …</code>.</p>
+      <div class="field">
+        <label for="adminUser">Username</label>
+        <input type="text" id="adminUser" placeholder="(empty = no auth)" spellcheck="false" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label for="adminPassword">Password</label>
+        <input type="password" id="adminPassword" placeholder="(empty = no auth)" spellcheck="false" autocomplete="new-password" />
+      </div>
       <div class="actions">
         <button type="button" id="saveBasicBtn">Save</button>
       </div>
@@ -948,7 +961,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, [data-i18n-skip]"
       );
     }
 
@@ -1115,10 +1128,14 @@
       return path + (path.includes("?") ? "&" : "?") + "apiKey=" + encodeURIComponent(key);
     }
 
+    let adminAuthWasOn = false;
+
     function applySettingsToForm(s) {
       if (!s || typeof s !== "object") return;
       if (typeof s.apiPrefix === "string") $("apiPrefix").value = s.apiPrefix;
       if (typeof s.apiKey === "string") $("apiKey").value = s.apiKey;
+      if (typeof s.adminUser === "string") $("adminUser").value = s.adminUser;
+      if (typeof s.adminPassword === "string") $("adminPassword").value = s.adminPassword;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
       if (typeof s.rateLimitEnabled === "boolean") $("rateLimitEnabled").checked = s.rateLimitEnabled;
       if (typeof s.rateLimitPerMinute === "number" && s.rateLimitPerMinute > 0) {
@@ -1126,6 +1143,7 @@
       }
       if (typeof s.proxyEnabled === "boolean") $("proxyEnabled").checked = s.proxyEnabled;
       if (typeof s.proxyURL === "string") $("proxyURL").value = s.proxyURL;
+      adminAuthWasOn = !!(s.adminUser || s.adminPassword);
       syncNetworkFields();
       refreshNewsURLs(s);
     }
@@ -1135,6 +1153,8 @@
       return {
         apiPrefix: ($("apiPrefix").value || "").trim(),
         apiKey: ($("apiKey").value || "").trim(),
+        adminUser: ($("adminUser").value || "").trim(),
+        adminPassword: ($("adminPassword").value || "").trim(),
         humanInteract: !!$("humanInteract").checked,
         rateLimitEnabled: !!$("rateLimitEnabled").checked,
         rateLimitPerMinute: Number.isFinite(rpm) && rpm > 0 ? rpm : 60,
@@ -1163,9 +1183,20 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (r.status === 401) {
+        log("Admin auth required — reload and sign in");
+        location.reload();
+        return;
+      }
       const s = await r.json();
+      const authOn = !!(s.adminUser || s.adminPassword);
+      const needRelogin = authOn && !adminAuthWasOn;
       applySettingsToForm(s);
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      if (needRelogin) {
+        log("Admin auth enabled — reload to sign in");
+        location.reload();
+      }
     }
 
     let lastChallengeActive = false;
