@@ -565,6 +565,7 @@
         </label>
         <button type="button" id="speakBtn">Speak locally</button>
         <button type="button" class="secondary" id="audioBtn">Play network audio</button>
+        <button type="button" class="secondary" id="downloadAudioBtn">Download</button>
         <button type="button" class="secondary" id="stopBtn" disabled>Stop</button>
       </div>
       <audio id="ttsAudio" controls style="width:100%; margin-top:0.85rem; display:none"></audio>
@@ -1077,23 +1078,30 @@
       }
     });
 
-    $("audioBtn").addEventListener("click", async () => {
+    async function fetchNetworkAudio() {
       const body = ttsPayload();
-      if (!body.text) { log("Enter text"); return; }
+      if (!body.text) { log("Enter text"); return null; }
+      const r = await fetch("/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.message || j.error || `HTTP ${r.status}`);
+      }
+      const blob = await r.blob();
+      return { body, r, blob };
+    }
+
+    $("audioBtn").addEventListener("click", async () => {
       $("audioBtn").disabled = true;
       try {
         await fetch("/tts/stop", { method: "POST" }).catch(() => {});
         setStopEnabled(false);
-        const r = await fetch("/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-        if (!r.ok) {
-          const j = await r.json().catch(() => ({}));
-          throw new Error(j.message || j.error || `HTTP ${r.status}`);
-        }
-        const blob = await r.blob();
+        const result = await fetchNetworkAudio();
+        if (!result) return;
+        const { body, r, blob } = result;
         const audio = $("ttsAudio");
         if (audio.src) URL.revokeObjectURL(audio.src);
         audio.src = URL.createObjectURL(blob);
@@ -1107,6 +1115,26 @@
         log("Network audio failed: " + e.message);
       } finally {
         $("audioBtn").disabled = false;
+      }
+    });
+
+    $("downloadAudioBtn").addEventListener("click", async () => {
+      $("downloadAudioBtn").disabled = true;
+      try {
+        const result = await fetchNetworkAudio();
+        if (!result) return;
+        const { r, blob } = result;
+        const engine = r.headers.get("X-TTS-Engine") || "tts";
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${engine}-${Date.now()}.wav`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        log(`Downloaded · ${engine} · ${r.headers.get("X-TTS-Voice") || ""} · ${blob.size} bytes`);
+      } catch (e) {
+        log("Download failed: " + e.message);
+      } finally {
+        $("downloadAudioBtn").disabled = false;
       }
     });
 
