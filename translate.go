@@ -46,6 +46,9 @@ type translateEngineInfo struct {
 	ID          string   `json:"id"`
 	Label       string   `json:"label"`
 	Installed   bool     `json:"installed"`
+	Managed     bool     `json:"managed"`             // helper-owned venv under dataDir
+	External    bool     `json:"external"`            // argostranslate found outside managed venv
+	ExternalPy  string   `json:"externalPython,omitempty"`
 	Ready       bool     `json:"ready"`
 	Recommended bool     `json:"recommended"`
 	Install     []string `json:"install,omitempty"`
@@ -257,13 +260,58 @@ func (w *argosWorker) call(req map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-func argosInstalled() bool {
-	py := argosPythonPath()
+func pythonHasArgos(py string) bool {
 	if py == "" {
 		return false
 	}
 	cmd := exec.Command(py, "-c", "import argostranslate")
 	return cmd.Run() == nil
+}
+
+func argosInstalled() bool {
+	return pythonHasArgos(argosPythonPath())
+}
+
+// argosExternalPython returns a non-managed python that can import argostranslate.
+func argosExternalPython() string {
+	managed := argosPythonPath()
+	sysPy := systemPython()
+	if sysPy == "" {
+		return ""
+	}
+	if managed != "" {
+		if absM, err1 := filepath.EvalSymlinks(managed); err1 == nil {
+			if absS, err2 := filepath.EvalSymlinks(sysPy); err2 == nil && absM == absS {
+				return ""
+			}
+		}
+		if filepath.Clean(managed) == filepath.Clean(sysPy) {
+			return ""
+		}
+	}
+	if pythonHasArgos(sysPy) {
+		return sysPy
+	}
+	return ""
+}
+
+func removeArgosVenv() error {
+	appArgos.mu.Lock()
+	appArgos.closeLocked()
+	appArgos.mu.Unlock()
+	venv := argosVenvDir()
+	if _, err := os.Stat(venv); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	appLogs.Emit("info", "translate", "Removing Argos venv at "+venv)
+	if err := os.RemoveAll(venv); err != nil {
+		return err
+	}
+	appLogs.Emit("info", "translate", "Argos venv removed")
+	return nil
 }
 
 func listArgosPackages() []string {
@@ -299,21 +347,30 @@ func translateInstallHints() []string {
 }
 
 func listTranslateEngines() []translateEngineInfo {
-	installed := argosInstalled()
+	managed := argosInstalled()
+	extPy := argosExternalPython()
+	external := extPy != ""
+	installed := managed || external
 	pkgs := []string(nil)
 	ready := false
-	if installed {
+	if managed {
 		pkgs = listArgosPackages()
 		ready = len(pkgs) > 0
 	}
 	hint := "Offline Argos Translate (Python). News can call POST /translate on this helper."
-	if installed && !ready {
+	switch {
+	case managed && !ready:
 		hint = "Argos is installed but no language packs yet. Install at least en↔zh below."
+	case !managed && external:
+		hint = "System Argos detected at " + extPy + " (outside helper venv). Managed install is disabled."
 	}
 	return []translateEngineInfo{{
 		ID:          "argos",
 		Label:       "Argos Translate",
 		Installed:   installed,
+		Managed:     managed,
+		External:    external && !managed,
+		ExternalPy:  extPy,
 		Ready:       ready,
 		Recommended: true,
 		Install:     translateInstallHints(),
@@ -626,7 +683,7 @@ func handleTranslateInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Action string   `json:"action"` // engine | packages
+		Action string   `json:"action"` // engine | packages | delete
 		Pairs  []string `json:"pairs"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
@@ -636,6 +693,12 @@ func handleTranslateInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	switch action {
 	case "engine":
+		if argosExternalPython() != "" && !argosInstalled() {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error": "argos already present on system Python; managed install disabled",
+			})
+			return
+		}
 		if err := runArgosVenvSetup(); err != nil {
 			appLogs.Emit("error", "translate", "install engine failed: "+err.Error())
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
@@ -653,6 +716,17 @@ func handleTranslateInstall(w http.ResponseWriter, r *http.Request) {
 			"packages": listArgosPackages(),
 			"engines":  listTranslateEngines(),
 		})
+	case "delete":
+		if !argosInstalled() {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "no managed Argos venv to delete"})
+			return
+		}
+		if err := removeArgosVenv(); err != nil {
+			appLogs.Emit("error", "translate", "delete engine failed: "+err.Error())
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "engines": listTranslateEngines()})
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown action"})
 	}

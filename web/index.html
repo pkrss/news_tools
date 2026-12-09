@@ -1006,14 +1006,15 @@
       logPaused = false;
       if ($("pauseLiveLog")) $("pauseLiveLog").textContent = "Pause";
     }
-    function withInstallProgress(btn, idleLabel, startMsg, work) {
+    function withInstallProgress(btn, idleLabel, startMsg, work, busyWord) {
+      const word = busyWord || "Installing";
       btn.disabled = true;
       const t0 = Date.now();
       const tick = setInterval(() => {
         const s = Math.round((Date.now() - t0) / 1000);
-        btn.textContent = `Installing… ${s}s · Logs`;
+        btn.textContent = `${word}… ${s}s · Logs`;
       }, 1000);
-      btn.textContent = "Installing… 0s · Logs";
+      btn.textContent = `${word}… 0s · Logs`;
       trLog(startMsg);
       showTranslateLogs();
       return Promise.resolve()
@@ -1025,6 +1026,32 @@
         });
     }
 
+    function syncArgosEngineBtn(data) {
+      const btn = $("installArgosBtn");
+      if (!btn) return;
+      const eng = (data.engines || []).find((e) => e.id === "argos") || {};
+      btn.classList.remove("secondary", "danger");
+      if (eng.managed) {
+        btn.dataset.mode = "delete";
+        btn.textContent = "Delete Argos engine";
+        btn.disabled = false;
+        btn.classList.add("secondary");
+        btn.title = "Remove the helper-managed Argos venv";
+      } else if (eng.external) {
+        btn.dataset.mode = "install";
+        btn.textContent = "Install Argos engine";
+        btn.disabled = true;
+        btn.title = eng.externalPython
+          ? `System Argos at ${eng.externalPython}; managed install disabled`
+          : "External Argos detected; managed install disabled";
+      } else {
+        btn.dataset.mode = "install";
+        btn.textContent = "Install Argos engine";
+        btn.disabled = false;
+        btn.title = "";
+      }
+    }
+
     function renderTranslateEngines(data) {
       const list = $("trEngineList");
       list.innerHTML = "";
@@ -1032,7 +1059,7 @@
         const el = document.createElement("div");
         el.className = "engine";
         const badgeClass = e.ready ? "ok" : (e.installed ? "warn" : "");
-        const badgeText = e.ready ? "ready" : (e.installed ? "no packs" : "not installed");
+        const badgeText = e.ready ? "ready" : (e.managed ? "no packs" : (e.external ? "external" : "not installed"));
         let install = "";
         if (!e.installed && e.install && e.install.length) {
           install = `<pre>${e.install.map((c) => escapeHtml(c)).join("\n")}</pre>
@@ -1062,6 +1089,7 @@
         : "Install the engine and at least one language pack before using Local helper in news.";
       if (data.venv) $("argosVenv").textContent = data.venv;
       if (data.newsUrl) $("newsTranslateUrl").value = data.newsUrl;
+      syncArgosEngineBtn(data);
 
       const installed = new Set();
       (data.engines || []).forEach((e) => (e.packages || []).forEach((p) => installed.add(p)));
@@ -1120,6 +1148,32 @@
     });
     $("installArgosBtn").addEventListener("click", async () => {
       const btn = $("installArgosBtn");
+      const mode = btn.dataset.mode || "install";
+      if (mode === "delete") {
+        if (!confirm("Delete the helper-managed Argos venv? Language packs in Argos’s data dir are kept.")) return;
+        try {
+          await withInstallProgress(
+            btn,
+            "Delete Argos engine",
+            "Removing managed Argos venv…",
+            async () => {
+              const r = await fetch("/translate/install", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "delete" }),
+              });
+              const j = await r.json().catch(() => ({}));
+              if (!r.ok) throw new Error(j.error || r.status);
+              trLog("Argos engine deleted");
+            },
+            "Deleting"
+          );
+        } catch (e) {
+          trLog("Engine delete failed: " + e.message);
+        }
+        await loadTranslateEngines().catch(() => {});
+        return;
+      }
       try {
         await withInstallProgress(
           btn,
@@ -1134,12 +1188,12 @@
             const j = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(j.error || r.status);
             trLog("Argos engine installed");
-            await loadTranslateEngines();
           }
         );
       } catch (e) {
         trLog("Engine install failed: " + e.message);
       }
+      await loadTranslateEngines().catch(() => {});
     });
     $("installCommonPairs").addEventListener("click", async () => {
       const btn = $("installCommonPairs");
