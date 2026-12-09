@@ -19,6 +19,20 @@ go run .
 
 Requires Google Chrome / Chromium for human verification.
 
+## TTS engine (required for network audio)
+
+`/tts` needs a WAV-capable engine. On Debian/Ubuntu:
+
+```bash
+sudo apt-get update && sudo apt-get install -y espeak-ng
+```
+
+- macOS: built-in `say` (no install)
+- Windows: built-in SAPI (no install)
+- Optional neural voices: install [Piper](https://github.com/rhasspy/piper/releases), then download a model from the control panel
+
+The control panel at `/` also shows engine status and copyable install commands.
+
 ## TTS for news
 
 News can call this helper with language (`auto` supported), voice, and text, and play the returned WAV:
@@ -30,9 +44,6 @@ http://127.0.0.1:18080/tts?text={text}&lang={lang}
 Optional: `voice`, `rate` / `speed`. Also `POST /tts` with JSON `{text, lang, voice, rate}`.
 
 In news Tools → Speak, choose **Local helper** (or paste the URL as Custom speak URL).
-
-Install a WAV-capable engine from the control panel (eSpeak NG recommended on Linux; Piper for small neural models).
-
 ## Endpoints
 
 | Path | Method | Notes |
