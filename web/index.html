@@ -837,19 +837,37 @@
       renderEngines(j);
     }
 
-    async function loadVoices() {
-      const r = await fetch("/tts/voices");
-      const j = await r.json();
+    let allVoices = [];
+
+    function voiceMatchesLang(v, lang) {
+      if (!lang || lang === "auto") return true;
+      const want = String(lang).toLowerCase().replace(/_/g, "-");
+      const base = want.split("-")[0];
+      const vl = String(v.lang || "").toLowerCase().replace(/_/g, "-");
+      return vl === want || vl.startsWith(want) || vl === base || vl.startsWith(base + "-");
+    }
+
+    function refreshVoiceSelect() {
       const sel = $("ttsVoice");
       const cur = sel.value;
+      const lang = $("ttsLang").value || "auto";
+      const list = allVoices.filter((v) => voiceMatchesLang(v, lang));
       sel.innerHTML = `<option value="">auto (match language)</option>`;
-      (j.voices || []).forEach((v) => {
+      list.forEach((v) => {
         const opt = document.createElement("option");
         opt.value = v.id;
         opt.textContent = `${v.label} · ${v.engine}`;
         sel.appendChild(opt);
       });
-      if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+      if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
+      else sel.value = "";
+    }
+
+    async function loadVoices() {
+      const r = await fetch("/tts/voices");
+      const j = await r.json();
+      allVoices = j.voices || [];
+      refreshVoiceSelect();
     }
 
     function ttsPayload() {
@@ -862,6 +880,7 @@
     }
 
     $("humanInteract").addEventListener("change", saveSettings);
+    $("ttsLang").addEventListener("change", refreshVoiceSelect);
     $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
     $("refreshEngines").addEventListener("click", () => {
       loadEngines().then(loadVoices).catch((e) => log(e.message));
