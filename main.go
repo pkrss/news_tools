@@ -103,6 +103,22 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	host := parsed.Hostname()
+	s := appSettings.get()
+	if !s.corsHostAllowed(host) {
+		mode := "blacklist"
+		if s.CorsWhitelistEnabled {
+			mode = "whitelist"
+		}
+		appLogs.Emit("warn", "proxy", "RSS blocked by "+mode+": "+host)
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":   "host_filtered",
+			"message": "URL host blocked by CORS " + mode,
+			"host":    host,
+		})
+		return
+	}
+
 	appLogs.Emit("info", "proxy", "RSS GET "+parsed.String())
 	client := outboundClient(15*time.Second, appJar)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsed.String(), nil)

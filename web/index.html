@@ -317,11 +317,12 @@
       outline-offset: 1px;
       border-color: var(--accent);
     }
-    input:disabled {
+    input:disabled, textarea:disabled {
       opacity: 0.55;
       cursor: not-allowed;
     }
     textarea { min-height: 4.5rem; resize: vertical; }
+    textarea.host-list { min-height: 6.5rem; font-family: "JetBrains Mono", monospace; font-size: 0.82rem; }
 
     .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
     .check-inline {
@@ -794,6 +795,39 @@
     </details>
 
     <details class="fold" open>
+      <summary>Host filter</summary>
+      <p class="hint">Limit which remote hosts <code>/rss</code> may fetch. Enable blacklist or whitelist — not both. Off by default (all hosts allowed). One hostname per line; <code>example.com</code> also matches subdomains.</p>
+      <div class="row">
+        <div>
+          <label for="corsBlacklistEnabled">Blacklist</label>
+          <span class="desc">Block listed hosts; everything else is allowed.</span>
+        </div>
+        <label class="switch" title="Toggle CORS blacklist">
+          <input type="checkbox" id="corsBlacklistEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field" style="margin-top:0.85rem" id="corsBlacklistFields">
+        <label for="corsBlacklist">Blocked hosts</label>
+        <textarea id="corsBlacklist" class="host-list" placeholder="ads.example.com&#10;tracker.cdn.net" spellcheck="false" disabled></textarea>
+      </div>
+      <div class="row" style="margin-top:1rem">
+        <div>
+          <label for="corsWhitelistEnabled">Whitelist</label>
+          <span class="desc">Allow only listed hosts; everything else is blocked.</span>
+        </div>
+        <label class="switch" title="Toggle CORS whitelist">
+          <input type="checkbox" id="corsWhitelistEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field" style="margin-top:0.85rem" id="corsWhitelistFields">
+        <label for="corsWhitelist">Allowed hosts</label>
+        <textarea id="corsWhitelist" class="host-list" placeholder="feeds.bbci.co.uk&#10;www.reddit.com" spellcheck="false" disabled></textarea>
+      </div>
+    </details>
+
+    <details class="fold" open>
       <summary>Human interaction</summary>
       <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
       <div class="row">
@@ -1138,6 +1172,18 @@
 
     let adminAuthWasOn = false;
 
+    function parseHostList(text) {
+      return String(text || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("#"));
+    }
+
+    function formatHostList(list) {
+      if (!Array.isArray(list) || !list.length) return "";
+      return list.join("\n");
+    }
+
     function applySettingsToForm(s) {
       if (!s || typeof s !== "object") return;
       if (typeof s.apiPrefix === "string") $("apiPrefix").value = s.apiPrefix;
@@ -1145,6 +1191,10 @@
       if (typeof s.adminUser === "string") $("adminUser").value = s.adminUser;
       if (typeof s.adminPassword === "string") $("adminPassword").value = s.adminPassword;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
+      if (typeof s.corsBlacklistEnabled === "boolean") $("corsBlacklistEnabled").checked = s.corsBlacklistEnabled;
+      if (typeof s.corsWhitelistEnabled === "boolean") $("corsWhitelistEnabled").checked = s.corsWhitelistEnabled;
+      if (Array.isArray(s.corsBlacklist)) $("corsBlacklist").value = formatHostList(s.corsBlacklist);
+      if (Array.isArray(s.corsWhitelist)) $("corsWhitelist").value = formatHostList(s.corsWhitelist);
       if (typeof s.rateLimitEnabled === "boolean") $("rateLimitEnabled").checked = s.rateLimitEnabled;
       if (typeof s.rateLimitPerMinute === "number" && s.rateLimitPerMinute > 0) {
         $("rateLimitPerMinute").value = String(s.rateLimitPerMinute);
@@ -1152,6 +1202,7 @@
       if (typeof s.proxyEnabled === "boolean") $("proxyEnabled").checked = s.proxyEnabled;
       if (typeof s.proxyURL === "string") $("proxyURL").value = s.proxyURL;
       adminAuthWasOn = !!(s.adminUser || s.adminPassword);
+      syncCorsFilterFields();
       syncNetworkFields();
       refreshNewsURLs(s);
     }
@@ -1164,11 +1215,22 @@
         adminUser: ($("adminUser").value || "").trim(),
         adminPassword: ($("adminPassword").value || "").trim(),
         humanInteract: !!$("humanInteract").checked,
+        corsBlacklistEnabled: !!$("corsBlacklistEnabled").checked,
+        corsWhitelistEnabled: !!$("corsWhitelistEnabled").checked,
+        corsBlacklist: parseHostList($("corsBlacklist").value),
+        corsWhitelist: parseHostList($("corsWhitelist").value),
         rateLimitEnabled: !!$("rateLimitEnabled").checked,
         rateLimitPerMinute: Number.isFinite(rpm) && rpm > 0 ? rpm : 60,
         proxyEnabled: !!$("proxyEnabled").checked,
         proxyURL: ($("proxyURL").value || "").trim(),
       };
+    }
+
+    function syncCorsFilterFields() {
+      const blackOn = !!$("corsBlacklistEnabled").checked;
+      const whiteOn = !!$("corsWhitelistEnabled").checked;
+      $("corsBlacklist").disabled = !blackOn;
+      $("corsWhitelist").disabled = !whiteOn;
     }
 
     function syncNetworkFields() {
@@ -1200,7 +1262,10 @@
       const authOn = !!(s.adminUser || s.adminPassword);
       const needRelogin = authOn && !adminAuthWasOn;
       applySettingsToForm(s);
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      const corsMode = s.corsWhitelistEnabled
+        ? `whitelist(${(s.corsWhitelist || []).length})`
+        : (s.corsBlacklistEnabled ? `blacklist(${(s.corsBlacklist || []).length})` : "off");
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · cors=${corsMode} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -1456,6 +1521,18 @@
       saveSettings().catch((e) => log("Save failed: " + e.message));
     });
     $("humanInteract").addEventListener("change", saveSettings);
+    $("corsBlacklistEnabled").addEventListener("change", () => {
+      if ($("corsBlacklistEnabled").checked) $("corsWhitelistEnabled").checked = false;
+      syncCorsFilterFields();
+      saveSettings();
+    });
+    $("corsWhitelistEnabled").addEventListener("change", () => {
+      if ($("corsWhitelistEnabled").checked) $("corsBlacklistEnabled").checked = false;
+      syncCorsFilterFields();
+      saveSettings();
+    });
+    $("corsBlacklist").addEventListener("change", saveSettings);
+    $("corsWhitelist").addEventListener("change", saveSettings);
     $("rateLimitEnabled").addEventListener("change", () => { syncNetworkFields(); saveSettings(); });
     $("rateLimitPerMinute").addEventListener("change", saveSettings);
     $("proxyEnabled").addEventListener("change", () => { syncNetworkFields(); saveSettings(); });

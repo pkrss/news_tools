@@ -13,28 +13,36 @@ import (
 )
 
 type Settings struct {
-	APIPrefix          string `json:"apiPrefix"`
-	APIKey             string `json:"apiKey"`
-	AdminUser          string `json:"adminUser"`
-	AdminPassword      string `json:"adminPassword"`
-	HumanInteract      bool   `json:"humanInteract"`
-	RateLimitEnabled   bool   `json:"rateLimitEnabled"`
-	RateLimitPerMinute int    `json:"rateLimitPerMinute"`
-	ProxyEnabled       bool   `json:"proxyEnabled"`
-	ProxyURL           string `json:"proxyURL"`
+	APIPrefix             string   `json:"apiPrefix"`
+	APIKey                string   `json:"apiKey"`
+	AdminUser             string   `json:"adminUser"`
+	AdminPassword         string   `json:"adminPassword"`
+	HumanInteract         bool     `json:"humanInteract"`
+	CorsBlacklistEnabled  bool     `json:"corsBlacklistEnabled"`
+	CorsWhitelistEnabled  bool     `json:"corsWhitelistEnabled"`
+	CorsBlacklist         []string `json:"corsBlacklist"`
+	CorsWhitelist         []string `json:"corsWhitelist"`
+	RateLimitEnabled      bool     `json:"rateLimitEnabled"`
+	RateLimitPerMinute    int      `json:"rateLimitPerMinute"`
+	ProxyEnabled          bool     `json:"proxyEnabled"`
+	ProxyURL              string   `json:"proxyURL"`
 }
 
 func defaultSettings() Settings {
 	return Settings{
-		APIPrefix:          "rss_api",
-		APIKey:             randomAPIKey(),
-		AdminUser:          "",
-		AdminPassword:      "",
-		HumanInteract:      true,
-		RateLimitEnabled:   false,
-		RateLimitPerMinute: 60,
-		ProxyEnabled:       false,
-		ProxyURL:           "",
+		APIPrefix:            "rss_api",
+		APIKey:               randomAPIKey(),
+		AdminUser:            "",
+		AdminPassword:        "",
+		HumanInteract:        true,
+		CorsBlacklistEnabled: false,
+		CorsWhitelistEnabled: false,
+		CorsBlacklist:        nil,
+		CorsWhitelist:        nil,
+		RateLimitEnabled:     false,
+		RateLimitPerMinute:   60,
+		ProxyEnabled:         false,
+		ProxyURL:             "",
 	}
 }
 
@@ -52,12 +60,42 @@ func normalizeAPIPrefix(p string) string {
 	return p
 }
 
+func normalizeHostList(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	seen := make(map[string]struct{}, len(list))
+	for _, raw := range list {
+		h := strings.ToLower(strings.TrimSpace(raw))
+		h = strings.TrimPrefix(h, "*.")
+		if h == "" || strings.HasPrefix(h, "#") {
+			continue
+		}
+		if _, ok := seen[h]; ok {
+			continue
+		}
+		seen[h] = struct{}{}
+		out = append(out, h)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func normalizeSettings(s Settings) Settings {
 	out := s
 	out.APIPrefix = normalizeAPIPrefix(out.APIPrefix)
 	out.APIKey = strings.TrimSpace(out.APIKey)
 	out.AdminUser = strings.TrimSpace(out.AdminUser)
 	out.AdminPassword = strings.TrimSpace(out.AdminPassword)
+	// Blacklist and whitelist are mutually exclusive; whitelist wins if both set.
+	if out.CorsBlacklistEnabled && out.CorsWhitelistEnabled {
+		out.CorsBlacklistEnabled = false
+	}
+	out.CorsBlacklist = normalizeHostList(out.CorsBlacklist)
+	out.CorsWhitelist = normalizeHostList(out.CorsWhitelist)
 	if out.RateLimitPerMinute <= 0 {
 		out.RateLimitPerMinute = 60
 	}
@@ -71,6 +109,31 @@ func normalizeSettings(s Settings) Settings {
 		}
 	}
 	return out
+}
+
+// hostMatchesList reports whether host matches any entry (exact or subdomain of entry).
+func hostMatchesList(host string, list []string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || len(list) == 0 {
+		return false
+	}
+	for _, entry := range list {
+		if host == entry || strings.HasSuffix(host, "."+entry) {
+			return true
+		}
+	}
+	return false
+}
+
+// corsHostAllowed applies blacklist/whitelist to a request host. Neither mode → allow.
+func (s Settings) corsHostAllowed(host string) bool {
+	if s.CorsWhitelistEnabled {
+		return hostMatchesList(host, s.CorsWhitelist)
+	}
+	if s.CorsBlacklistEnabled {
+		return !hostMatchesList(host, s.CorsBlacklist)
+	}
+	return true
 }
 
 // adminAuthEnabled is true when username or password is set.
@@ -156,8 +219,16 @@ func (s Settings) summary() string {
 		"apiKey=" + strconv.FormatBool(s.APIKey != ""),
 		"adminAuth=" + strconv.FormatBool(s.adminAuthEnabled()),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
-		"rateLimit=" + strconv.FormatBool(s.RateLimitEnabled),
 	}
+	switch {
+	case s.CorsWhitelistEnabled:
+		parts = append(parts, "cors=whitelist:"+strconv.Itoa(len(s.CorsWhitelist)))
+	case s.CorsBlacklistEnabled:
+		parts = append(parts, "cors=blacklist:"+strconv.Itoa(len(s.CorsBlacklist)))
+	default:
+		parts = append(parts, "cors=off")
+	}
+	parts = append(parts, "rateLimit="+strconv.FormatBool(s.RateLimitEnabled))
 	if s.RateLimitEnabled {
 		parts = append(parts, "rpm="+strconv.Itoa(s.RateLimitPerMinute))
 	}
