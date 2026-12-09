@@ -566,7 +566,6 @@
   <div class="wrap" id="wrap">
     <header>
       <h1>PKRSS Local Helper</h1>
-      <p>Control panel for the local CORS proxy, TTS, and offline translation used by <a href="https://news.pkrss.com/v2/" target="_blank" rel="noopener noreferrer">news.pkrss.com</a>.</p>
       <div class="status-row">
         <span class="dot" id="healthDot"></span>
         <span id="healthText">Checking service…</span>
@@ -581,6 +580,7 @@
       <button type="button" role="tab" aria-selected="false" data-tab="network">Network</button>
       <button type="button" role="tab" aria-selected="false" data-tab="demo">DEMO</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="about">About</button>
     </nav>
 
     <div class="panel active" id="panel-control" role="tabpanel">
@@ -902,6 +902,13 @@
           </div>
         </div>
         <pre class="live-log" id="liveLog"><span class="log-empty">Waiting for events…</span></pre>
+      </section>
+    </div>
+
+    <div class="panel" id="panel-about" role="tabpanel">
+      <section style="margin-top:1.25rem">
+        <h2>About</h2>
+        <p>Control panel for the local CORS proxy, TTS, and offline translation used by <a href="https://news.pkrss.com/v2/" target="_blank" rel="noopener noreferrer">news.pkrss.com</a>.</p>
       </section>
     </div>
   </div>
