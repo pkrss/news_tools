@@ -708,6 +708,18 @@
 
     <div class="panel" id="panel-basic" role="tabpanel">
     <details class="fold" open>
+      <summary>UI language</summary>
+      <p class="hint">Interface language for this control panel. Default follows the system locale and uses the local translate API when the language is not English.</p>
+      <div class="field">
+        <label for="uiLang">Language</label>
+        <select id="uiLang">
+          <option value="default">Default</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+    </details>
+
+    <details class="fold" open>
       <summary>API access</summary>
       <p class="hint">Prefix and key used by news for CORS, Translate, and TTS. Empty prefix keeps root paths. Non-empty key requires <code>apiKey=</code> on those requests.</p>
       <div class="field">
@@ -842,6 +854,188 @@
     const logEl = $("log");
     let lastEngines = null;
 
+    // —— UI language (i18n) ——
+    const UI_LANG_KEY = "pkrss-ui-lang";
+    const UI_I18N_CACHE_KEY = "pkrss-ui-i18n-cache";
+    const UI_I18N_BATCH = 64;
+    // Dynamic status strings (not always in static DOM at capture time)
+    const UI_I18N_EXTRA = [
+      "Online",
+      "Offline — is the helper running?",
+      "Checking service…",
+      "Connecting…",
+      "Waiting for events…",
+      "No events in this filter.",
+      "Pause",
+      "Resume",
+      "Downloading…",
+      "Download",
+      "Installed",
+      "Install Argos engine",
+      "Delete Argos engine",
+    ];
+    let uiI18nMap = null; // en → translated (null = English)
+    let uiI18nNodes = []; // { node, en, kind: "text"|"attr", attr? }
+
+    function uiLangPref() {
+      const v = localStorage.getItem(UI_LANG_KEY);
+      return v === "en" ? "en" : "default";
+    }
+
+    function setUiLangPref(v) {
+      localStorage.setItem(UI_LANG_KEY, v === "en" ? "en" : "default");
+    }
+
+    function normalizeUiTarget(code) {
+      const c = String(code || "").trim().toLowerCase().replace(/_/g, "-");
+      if (!c || c === "auto" || c === "und") return "en";
+      if (c === "zh-tw" || c === "zh-hk" || c === "zh-mo" || c.includes("hant")) return "zt";
+      if (c.startsWith("zh")) return "zh";
+      if (c === "pt-br") return "pb";
+      if (c === "no" || c.startsWith("nb-") || c.startsWith("nn-")) return "nb";
+      return c.split("-")[0] || "en";
+    }
+
+    function resolveUiTarget() {
+      if (uiLangPref() === "en") return "en";
+      return normalizeUiTarget(navigator.language || navigator.userLanguage || "en");
+    }
+
+    function i18nSkipParent(el) {
+      if (!el || !el.closest) return true;
+      return !!el.closest(
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #rssUrl, #proxyURL, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, [data-i18n-skip]"
+      );
+    }
+
+    function captureUiI18nTargets() {
+      if (uiI18nNodes.length) return uiI18nNodes.map((x) => x.en);
+      const root = $("wrap") || document.body;
+      const out = [];
+      const seen = new Set();
+
+      const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          if (i18nSkipParent(node.parentElement)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+      while (tw.nextNode()) {
+        const node = tw.currentNode;
+        const en = node.nodeValue.trim();
+        if (!en || /^[\d\s./:_=+\-–—·|]+$/.test(en)) continue;
+        out.push({ node, en, kind: "text" });
+        seen.add(en);
+      }
+
+      root.querySelectorAll("[placeholder], [title]").forEach((el) => {
+        if (i18nSkipParent(el)) return;
+        for (const attr of ["placeholder", "title"]) {
+          if (!el.hasAttribute(attr)) continue;
+          const en = (el.getAttribute(attr) || "").trim();
+          if (!en) continue;
+          if (/^https?:/i.test(en) || en.includes("127.0.0.1") || en === "rss_api" || en === "apiKey") continue;
+          out.push({ node: el, en, kind: "attr", attr });
+          seen.add(en);
+        }
+      });
+
+      uiI18nNodes = out;
+      return [...seen];
+    }
+
+    function applyUiI18nMap(map) {
+      uiI18nMap = map;
+      for (const item of uiI18nNodes) {
+        const tr = (map && map[item.en]) || item.en;
+        if (item.kind === "attr") {
+          item.node.setAttribute(item.attr, tr);
+          continue;
+        }
+        if (!item.node.parentElement || item.node.nodeValue == null) continue;
+        const raw = item.node.nodeValue;
+        const lead = raw.match(/^\s*/)[0];
+        const trail = raw.match(/\s*$/)[0];
+        item.node.nodeValue = lead + tr + trail;
+      }
+      document.documentElement.lang = map ? resolveUiTarget() : "en";
+    }
+
+    function loadUiI18nCache(target) {
+      try {
+        const c = JSON.parse(localStorage.getItem(UI_I18N_CACHE_KEY) || "null");
+        if (!c || c.target !== target || !c.map || typeof c.map !== "object") return null;
+        return c.map;
+      } catch {
+        return null;
+      }
+    }
+
+    function saveUiI18nCache(target, map) {
+      try {
+        localStorage.setItem(UI_I18N_CACHE_KEY, JSON.stringify({ target, map, ts: Date.now() }));
+      } catch { /* quota */ }
+    }
+
+    async function fetchUiTranslations(strings, target) {
+      const map = {};
+      for (let i = 0; i < strings.length; i += UI_I18N_BATCH) {
+        const chunk = strings.slice(i, i + UI_I18N_BATCH);
+        const r = await fetch(withApiKey("/translate"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source: "en",
+            target,
+            split: false,
+            items: chunk.map((q, idx) => ({ id: String(idx), q })),
+          }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || String(r.status));
+        const rows = j.translations || [];
+        rows.forEach((row, idx) => {
+          const en = chunk[idx];
+          const text = (row && (row.translatedText || row.text)) || "";
+          if (en && text) map[en] = text;
+        });
+      }
+      return map;
+    }
+
+    async function applyUiLanguage() {
+      const pref = uiLangPref();
+      if ($("uiLang")) $("uiLang").value = pref;
+
+      const strings = [...new Set(captureUiI18nTargets().concat(UI_I18N_EXTRA))];
+      const target = resolveUiTarget();
+      if (target === "en") {
+        applyUiI18nMap(null);
+        return;
+      }
+
+      let map = loadUiI18nCache(target);
+      const missing = strings.filter((s) => !map || !Object.prototype.hasOwnProperty.call(map, s));
+      if (missing.length) {
+        try {
+          const got = await fetchUiTranslations(missing, target);
+          map = Object.assign({}, map || {}, got);
+          for (const s of missing) if (!map[s]) map[s] = s;
+          saveUiI18nCache(target, map);
+        } catch {
+          applyUiI18nMap(null);
+          return;
+        }
+      }
+      applyUiI18nMap(map);
+    }
+
+    function t(en) {
+      if (!en) return en;
+      return (uiI18nMap && uiI18nMap[en]) || en;
+    }
+
     function log(msg) {
       const ts = new Date().toLocaleTimeString();
       logEl.textContent += `[${ts}] ${msg}\n`;
@@ -853,10 +1047,10 @@
         const r = await fetch("/health");
         const j = await r.json();
         $("healthDot").className = "dot ok";
-        $("healthText").textContent = `Online · ${j.service || "ok"}`;
+        $("healthText").textContent = `${t("Online")} · ${j.service || "ok"}`;
       } catch {
         $("healthDot").className = "dot bad";
-        $("healthText").textContent = "Offline — is the helper running?";
+        $("healthText").textContent = t("Offline — is the helper running?");
       }
     }
 
@@ -1710,12 +1904,23 @@
       }
     });
 
-    refreshHealth();
+    if ($("uiLang")) {
+      $("uiLang").value = uiLangPref();
+      $("uiLang").addEventListener("change", () => {
+        setUiLangPref($("uiLang").value);
+        applyUiLanguage().catch(() => {});
+      });
+    }
+
     loadSettings()
-      .then(() => Promise.all([
-        loadEngines().then(loadVoices),
-        loadTranslateEngines(),
-      ]))
+      .then(() => applyUiLanguage())
+      .then(() => {
+        refreshHealth();
+        return Promise.all([
+          loadEngines().then(loadVoices),
+          loadTranslateEngines(),
+        ]);
+      })
       .catch((e) => log("Init failed: " + e.message));
     connectLogsWS();
     setInterval(refreshHealth, 8000);
