@@ -420,7 +420,7 @@
   <div class="wrap" id="wrap">
     <header>
       <h1>PKRSS Local Helper</h1>
-      <p>Control panel for the local CORS proxy and TTS used by news.pkrss.com. Choose a system engine, install the recommended package, or download a small Piper model.</p>
+      <p>Control panel for the local CORS proxy, TTS, and offline translation used by news.pkrss.com.</p>
       <div class="status-row">
         <span class="dot" id="healthDot"></span>
         <span id="healthText">Checking service…</span>
@@ -428,7 +428,8 @@
     </header>
 
     <nav class="tabs" role="tablist">
-      <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">文本转语音</button>
+      <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
       <button type="button" role="tab" aria-selected="false" data-tab="cors">CORS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
     </nav>
@@ -493,6 +494,76 @@
     </section>
     </div>
 
+    <div class="panel" id="panel-translate" role="tabpanel">
+    <section>
+      <h2>Translate</h2>
+      <p class="hint">Offline Argos Translate for news. Choose <strong>Local helper</strong> in news Tools → Translate after installing the engine below.</p>
+      <div class="field">
+        <label for="trText">Text</label>
+        <textarea id="trText" placeholder="Hello from PKRSS local helper"></textarea>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="trSource">Source</label>
+          <select id="trSource">
+            <option value="auto">auto</option>
+            <option value="en">en</option>
+            <option value="zh">zh</option>
+            <option value="ja">ja</option>
+            <option value="ko">ko</option>
+            <option value="es">es</option>
+            <option value="fr">fr</option>
+            <option value="de">de</option>
+            <option value="ru">ru</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="trTarget">Target</label>
+          <select id="trTarget">
+            <option value="zh">zh</option>
+            <option value="en">en</option>
+            <option value="ja">ja</option>
+            <option value="ko">ko</option>
+            <option value="es">es</option>
+            <option value="fr">fr</option>
+            <option value="de">de</option>
+            <option value="ru">ru</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" id="translateBtn">Translate</button>
+      </div>
+      <pre class="log" id="trOut" style="min-height:4.5rem"></pre>
+      <p class="hint" style="margin-top:1rem">News API:</p>
+      <div class="url-box">
+        <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate" />
+        <button type="button" class="secondary" id="copyTranslateUrl">Copy</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Translate engine</h2>
+      <p class="hint">Install a Python venv with Argos Translate, then download language packs. Requires <code>python3</code> on PATH.</p>
+      <div class="engine-list" id="trEngineList"></div>
+      <p class="hint" id="trEngineHint"></p>
+      <div class="actions">
+        <button type="button" id="installArgosBtn">Install Argos engine</button>
+        <button type="button" class="secondary" id="refreshTrEngines">Refresh</button>
+      </div>
+      <p class="hint" style="margin-top:0.75rem">Venv path: <code id="argosVenv">~/.local/share/pkrss-helper/argos-venv</code></p>
+    </section>
+
+    <section>
+      <h2>Language packs</h2>
+      <p class="hint">Install pairs into the Argos venv. Start with English ↔ Chinese.</p>
+      <div id="trPackageList"></div>
+      <div class="actions" style="margin-top:0.75rem">
+        <button type="button" class="secondary" id="installCommonPairs">Install common packs</button>
+      </div>
+    </section>
+    </div>
+
     <div class="panel" id="panel-cors" role="tabpanel">
     <section>
       <h2>Human interaction</h2>
@@ -543,6 +614,7 @@
               <button type="button" class="secondary active" data-filter="all">All</button>
               <button type="button" class="secondary" data-filter="proxy">Proxy</button>
               <button type="button" class="secondary" data-filter="tts">TTS</button>
+              <button type="button" class="secondary" data-filter="translate">Translate</button>
               <button type="button" class="secondary" data-filter="system">System</button>
               <button type="button" class="secondary" data-filter="settings">Settings</button>
             </div>
@@ -919,9 +991,183 @@
       if (!logPaused) renderLiveLog();
     });
 
+    // —— Translate ——
+    const trOut = $("trOut");
+    function trLog(msg) {
+      const ts = new Date().toLocaleTimeString();
+      trOut.textContent += `[${ts}] ${msg}\n`;
+      trOut.scrollTop = trOut.scrollHeight;
+    }
+
+    function renderTranslateEngines(data) {
+      const list = $("trEngineList");
+      list.innerHTML = "";
+      (data.engines || []).forEach((e) => {
+        const el = document.createElement("div");
+        el.className = "engine";
+        const badgeClass = e.ready ? "ok" : (e.installed ? "warn" : "");
+        const badgeText = e.ready ? "ready" : (e.installed ? "no packs" : "not installed");
+        let install = "";
+        if (!e.installed && e.install && e.install.length) {
+          install = `<pre>${e.install.map((c) => escapeHtml(c)).join("\n")}</pre>
+            <div class="actions" style="margin-top:0.5rem">
+              <button type="button" class="secondary" data-copy-tr-install="1">Copy install</button>
+            </div>`;
+        }
+        el.innerHTML = `
+          <div class="engine-top">
+            <h3>${escapeHtml(e.label)}</h3>
+            <span class="badge ${badgeClass}">${badgeText}</span>
+          </div>
+          <p>${escapeHtml(e.hint || "")}</p>
+          ${install}`;
+        list.appendChild(el);
+        el.querySelectorAll("[data-copy-tr-install]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            navigator.clipboard.writeText((e.install || []).join("\n")).then(
+              () => trLog("Copied install commands"),
+              () => trLog("Clipboard failed")
+            );
+          });
+        });
+      });
+      $("trEngineHint").textContent = data.ready
+        ? "Translate API ready for news."
+        : "Install the engine and at least one language pack before using Local helper in news.";
+      if (data.venv) $("argosVenv").textContent = data.venv;
+      if (data.newsUrl) $("newsTranslateUrl").value = data.newsUrl;
+
+      const installed = new Set();
+      (data.engines || []).forEach((e) => (e.packages || []).forEach((p) => installed.add(p)));
+      const models = $("trPackageList");
+      models.innerHTML = "";
+      (data.models || []).forEach((m) => {
+        const row = document.createElement("div");
+        row.className = "model-row";
+        const ready = installed.has(m.id);
+        row.innerHTML = `
+          <div>
+            <div>${escapeHtml(m.label)}</div>
+            <div class="model-meta">${escapeHtml(m.id)}${ready ? " · ready" : ""}</div>
+          </div>
+          <button type="button" class="secondary" data-tr-pair="${escapeAttr(m.id)}" ${ready ? "disabled" : ""}>${ready ? "Installed" : "Install"}</button>`;
+        models.appendChild(row);
+      });
+      models.querySelectorAll("[data-tr-pair]").forEach((btn) => {
+        btn.addEventListener("click", () => installTrPair(btn.getAttribute("data-tr-pair"), btn));
+      });
+    }
+
+    async function loadTranslateEngines() {
+      const r = await fetch("/translate/engines");
+      const j = await r.json();
+      renderTranslateEngines(j);
+    }
+
+    async function installTrPair(id, btn) {
+      if (!id) return;
+      btn.disabled = true;
+      btn.textContent = "Installing…";
+      trLog(`Installing pack ${id}…`);
+      try {
+        const r = await fetch("/translate/install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "packages", pairs: [id] }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || r.status);
+        trLog(`Pack ready: ${id}`);
+        await loadTranslateEngines();
+      } catch (e) {
+        trLog("Pack install failed: " + e.message);
+        btn.disabled = false;
+        btn.textContent = "Install";
+      }
+    }
+
+    $("refreshTrEngines").addEventListener("click", () => {
+      loadTranslateEngines().catch((e) => trLog(e.message));
+    });
+    $("copyTranslateUrl").addEventListener("click", () => {
+      navigator.clipboard.writeText($("newsTranslateUrl").value).then(
+        () => trLog("Copied translate URL"),
+        () => trLog("Clipboard failed")
+      );
+    });
+    $("installArgosBtn").addEventListener("click", async () => {
+      const btn = $("installArgosBtn");
+      btn.disabled = true;
+      btn.textContent = "Installing…";
+      trLog("Installing Argos venv + package (may take several minutes)…");
+      try {
+        const r = await fetch("/translate/install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "engine" }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || r.status);
+        trLog("Argos engine installed");
+        await loadTranslateEngines();
+      } catch (e) {
+        trLog("Engine install failed: " + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Install Argos engine";
+      }
+    });
+    $("installCommonPairs").addEventListener("click", async () => {
+      const btn = $("installCommonPairs");
+      btn.disabled = true;
+      btn.textContent = "Installing…";
+      trLog("Installing common language packs…");
+      try {
+        const r = await fetch("/translate/install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "packages", pairs: [] }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || r.status);
+        trLog("Common packs installed");
+        await loadTranslateEngines();
+      } catch (e) {
+        trLog("Common packs failed: " + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Install common packs";
+      }
+    });
+    $("translateBtn").addEventListener("click", async () => {
+      const q = $("trText").value.trim();
+      if (!q) { trLog("Enter text"); return; }
+      $("translateBtn").disabled = true;
+      try {
+        const r = await fetch("/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            q,
+            source: $("trSource").value || "auto",
+            target: $("trTarget").value || "zh",
+            split: true,
+          }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || r.status);
+        trLog(`${j.detectedSource || "?"}→${$("trTarget").value}: ${j.translatedText || j.text || ""}`);
+      } catch (e) {
+        trLog("Translate failed: " + e.message);
+      } finally {
+        $("translateBtn").disabled = false;
+      }
+    });
+
     refreshHealth();
     loadSettings().catch((e) => log("Settings load failed: " + e.message));
     loadEngines().then(loadVoices).catch((e) => log("Engines load failed: " + e.message));
+    loadTranslateEngines().catch((e) => trLog("Translate engines: " + e.message));
     connectLogsWS();
     setInterval(refreshHealth, 8000);
     setInterval(pollStatus, 1500);

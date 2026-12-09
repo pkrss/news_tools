@@ -7,6 +7,7 @@ Listens on `127.0.0.1:18080` so the web app can:
 - Proxy RSS fetches (CORS)
 - Synthesize TTS as network audio (`audio/wav`)
 - Speak via the system TTS engine
+- Offline translate via Argos Translate
 - Open a browser for Cloudflare human verification (optional, default on)
 
 Control UI: [http://127.0.0.1:18080/](http://127.0.0.1:18080/) (opens on start)
@@ -44,18 +45,42 @@ http://127.0.0.1:18080/tts?text={text}&lang={lang}
 Optional: `voice`, `rate` / `speed`. Also `POST /tts` with JSON `{text, lang, voice, rate}`.
 
 In news Tools → Speak, choose **Local helper** (or paste the URL as Custom speak URL).
+
+## Translate (Argos)
+
+Needs Python 3. Use the **Translate** tab to install the Argos venv and language packs, or:
+
+```bash
+python3 -m venv ~/.local/share/pkrss-helper/argos-venv
+~/.local/share/pkrss-helper/argos-venv/bin/pip install -U pip argostranslate
+```
+
+Then install packs from the control panel (at least `en_zh` / `zh_en`).
+
+News: Tools → Translate → **Local helper**. API:
+
+```
+POST http://127.0.0.1:18080/translate
+{"q":"Hello","source":"auto","target":"zh"}
+```
+
+Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
+
 ## Endpoints
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel (Control + CORS + Logs tabs) |
+| `/` | GET | Control panel (TTS + Translate + CORS + Logs) |
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{humanInteract}` (default `true`) |
 | `/api/status` | GET | Settings + challenge state |
-| `/api/logs/ws` | WS | Real-time logs (proxy, TTS, system); replays recent history |
+| `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |
 | `/tts` | GET/POST | `{text\|q, lang?, voice?, rate?}` → `audio/wav` |
 | `/tts/speak` | POST | Queue local system speak |
 | `/tts/voices` | GET | Available voices |
 | `/tts/engines` | GET | Engine status + install hints + Piper models |
 | `/tts/models/download` | POST | `{id}` download curated Piper voice |
+| `/translate` | GET/POST | `{q\|text, source?, target, split?}` or `{items:[…]}` |
+| `/translate/engines` | GET | Argos status + install hints + curated packs |
+| `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |

@@ -7,7 +7,7 @@ alwaysApply: true
 
 ## Purpose
 
-Local helper for https://news.pkrss.com/v2/ (RSS reader). Listens on a local port so the web app can call it to bypass CORS and run system TTS.
+Local helper for https://news.pkrss.com/v2/ (RSS reader). Listens on a local port so the web app can call it to bypass CORS, run system TTS, and offline Argos translate.
 
 ## Language
 

@@ -1,0 +1,590 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	maxTranslateChars = 8000
+	maxTranslateBatch = 64
+	argosVenvRel      = "argos-venv"
+	argosWorkerRel    = "argos_worker.py"
+)
+
+//go:embed argos_worker.py
+var argosWorkerPy []byte
+
+type translateReq struct {
+	Q      string          `json:"q"`
+	Text   string          `json:"text"`
+	Source string          `json:"source"`
+	Target string          `json:"target"`
+	Split  *bool           `json:"split"`
+	Items  []translateItem `json:"items"`
+}
+
+type translateItem struct {
+	Q      string `json:"q"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+	ID     string `json:"id"`
+	Split  *bool  `json:"split"`
+}
+
+type translateEngineInfo struct {
+	ID          string   `json:"id"`
+	Label       string   `json:"label"`
+	Installed   bool     `json:"installed"`
+	Ready       bool     `json:"ready"`
+	Recommended bool     `json:"recommended"`
+	Install     []string `json:"install,omitempty"`
+	Hint        string   `json:"hint,omitempty"`
+	Python      string   `json:"python,omitempty"`
+	Venv        string   `json:"venv,omitempty"`
+	Packages    []string `json:"packages,omitempty"`
+}
+
+type argosPackageSpec struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+var curatedArgosPairs = []argosPackageSpec{
+	{ID: "en_zh", Label: "English → 简体中文"},
+	{ID: "zh_en", Label: "简体中文 → English"},
+	{ID: "en_zt", Label: "English → 繁體中文"},
+	{ID: "zt_en", Label: "繁體中文 → English"},
+	{ID: "en_ja", Label: "English → 日本語"},
+	{ID: "ja_en", Label: "日本語 → English"},
+	{ID: "en_ko", Label: "English → 한국어"},
+	{ID: "ko_en", Label: "한국어 → English"},
+	{ID: "en_es", Label: "English → Español"},
+	{ID: "es_en", Label: "Español → English"},
+	{ID: "en_fr", Label: "English → Français"},
+	{ID: "fr_en", Label: "Français → English"},
+	{ID: "en_de", Label: "English → Deutsch"},
+	{ID: "de_en", Label: "Deutsch → English"},
+	{ID: "en_ru", Label: "English → Русский"},
+	{ID: "ru_en", Label: "Русский → English"},
+}
+
+type argosWorker struct {
+	mu     sync.Mutex
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Scanner
+	python string
+}
+
+var appArgos = &argosWorker{}
+
+func argosVenvDir() string {
+	return filepath.Join(dataDir(), argosVenvRel)
+}
+
+func argosPythonPath() string {
+	venv := argosVenvDir()
+	cand := filepath.Join(venv, "bin", "python")
+	if fileExists(cand) {
+		return cand
+	}
+	cand = filepath.Join(venv, "Scripts", "python.exe")
+	if fileExists(cand) {
+		return cand
+	}
+	return ""
+}
+
+func systemPython() string {
+	return lookPath("python3", "python")
+}
+
+func argosWorkerPath() string {
+	return filepath.Join(dataDir(), argosWorkerRel)
+}
+
+func ensureArgosWorkerFile() error {
+	path := argosWorkerPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, argosWorkerPy, 0o644)
+}
+
+func normalizeTranslateLang(code string) string {
+	c := strings.TrimSpace(strings.ToLower(strings.ReplaceAll(code, "_", "-")))
+	if c == "" || c == "auto" || c == "und" || c == "unknown" {
+		return ""
+	}
+	if c == "zh-tw" || c == "zh-hk" || c == "zh-mo" || strings.Contains(c, "hant") {
+		return "zt"
+	}
+	if strings.HasPrefix(c, "zh") {
+		return "zh"
+	}
+	if c == "pt-br" || c == "pt-brs" {
+		return "pb"
+	}
+	if c == "no" || strings.HasPrefix(c, "nb-") || strings.HasPrefix(c, "nn-") {
+		return "nb"
+	}
+	return strings.Split(c, "-")[0]
+}
+
+func clipTranslateText(s string) string {
+	s = strings.TrimSpace(s)
+	if len([]rune(s)) > maxTranslateChars {
+		s = string([]rune(s)[:maxTranslateChars])
+	}
+	return s
+}
+
+func (w *argosWorker) closeLocked() {
+	if w.stdin != nil {
+		_ = w.stdin.Close()
+		w.stdin = nil
+	}
+	if w.cmd != nil && w.cmd.Process != nil {
+		_ = w.cmd.Process.Kill()
+		_, _ = w.cmd.Process.Wait()
+	}
+	w.cmd = nil
+	w.stdout = nil
+	w.python = ""
+}
+
+func (w *argosWorker) ensureLocked() error {
+	if w.cmd != nil && w.stdin != nil && w.stdout != nil {
+		return nil
+	}
+	w.closeLocked()
+	py := argosPythonPath()
+	if py == "" {
+		return fmt.Errorf("argos venv not installed")
+	}
+	if err := ensureArgosWorkerFile(); err != nil {
+		return err
+	}
+	cmd := exec.Command(py, "-u", argosWorkerPath())
+	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		_ = stdin.Close()
+		return err
+	}
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		return err
+	}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	w.cmd = cmd
+	w.stdin = stdin
+	w.stdout = sc
+	w.python = py
+	return nil
+}
+
+func (w *argosWorker) call(req map[string]any) (map[string]any, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	payload = append(payload, '\n')
+
+	tryOnce := func() (map[string]any, error) {
+		if err := w.ensureLocked(); err != nil {
+			return nil, err
+		}
+		if _, err := w.stdin.Write(payload); err != nil {
+			w.closeLocked()
+			return nil, err
+		}
+		if !w.stdout.Scan() {
+			err := w.stdout.Err()
+			w.closeLocked()
+			if err == nil {
+				err = io.EOF
+			}
+			return nil, err
+		}
+		var out map[string]any
+		if err := json.Unmarshal(w.stdout.Bytes(), &out); err != nil {
+			w.closeLocked()
+			return nil, err
+		}
+		return out, nil
+	}
+
+	out, err := tryOnce()
+	if err != nil {
+		out, err = tryOnce()
+	}
+	if err != nil {
+		return nil, err
+	}
+	if ok, _ := out["ok"].(bool); !ok {
+		msg, _ := out["error"].(string)
+		if msg == "" {
+			msg = "argos worker error"
+		}
+		return out, fmt.Errorf("%s", msg)
+	}
+	return out, nil
+}
+
+func argosInstalled() bool {
+	py := argosPythonPath()
+	if py == "" {
+		return false
+	}
+	cmd := exec.Command(py, "-c", "import argostranslate")
+	return cmd.Run() == nil
+}
+
+func listArgosPackages() []string {
+	out, err := appArgos.call(map[string]any{"op": "status"})
+	if err != nil {
+		return nil
+	}
+	raw, _ := out["packages"].([]any)
+	var pkgs []string
+	for _, v := range raw {
+		if s, ok := v.(string); ok && s != "" {
+			pkgs = append(pkgs, s)
+		}
+	}
+	return pkgs
+}
+
+func translateInstallHints() []string {
+	venv := argosVenvDir()
+	sysPy := systemPython()
+	if sysPy == "" {
+		sysPy = "python3"
+	}
+	pip := filepath.Join(venv, "bin", "pip")
+	py := filepath.Join(venv, "bin", "python")
+	return []string{
+		fmt.Sprintf("%s -m venv %s", sysPy, venv),
+		fmt.Sprintf("%s install -U pip argostranslate", pip),
+		fmt.Sprintf(`%s -c "import argostranslate.package as p; p.update_package_index(); want={'en_zh','zh_en','en_ja','ja_en','en_ko','ko_en','en_es','es_en','en_fr','fr_en','en_de','de_en','en_ru','ru_en','en_zt','zt_en'}; installed={f'{x.from_code}_{x.to_code}' for x in p.get_installed_packages()};
+[p.install_from_path(pkg.download()) for pkg in p.get_available_packages() if f'{pkg.from_code}_{pkg.to_code}' in want and f'{pkg.from_code}_{pkg.to_code}' not in installed]"`, py),
+		"# Or use the control panel Install buttons after the venv exists.",
+	}
+}
+
+func listTranslateEngines() []translateEngineInfo {
+	installed := argosInstalled()
+	pkgs := []string(nil)
+	ready := false
+	if installed {
+		pkgs = listArgosPackages()
+		ready = len(pkgs) > 0
+	}
+	hint := "Offline Argos Translate (Python). News can call POST /translate on this helper."
+	if installed && !ready {
+		hint = "Argos is installed but no language packs yet. Install at least en↔zh below."
+	}
+	return []translateEngineInfo{{
+		ID:          "argos",
+		Label:       "Argos Translate",
+		Installed:   installed,
+		Ready:       ready,
+		Recommended: true,
+		Install:     translateInstallHints(),
+		Hint:        hint,
+		Python:      argosPythonPath(),
+		Venv:        argosVenvDir(),
+		Packages:    pkgs,
+	}}
+}
+
+func runArgosVenvSetup() error {
+	sysPy := systemPython()
+	if sysPy == "" {
+		return fmt.Errorf("python3 not found")
+	}
+	venv := argosVenvDir()
+	if err := os.MkdirAll(filepath.Dir(venv), 0o755); err != nil {
+		return err
+	}
+	if argosPythonPath() == "" {
+		appLogs.Emit("info", "translate", "Creating Argos venv at "+venv)
+		cmd := exec.Command(sysPy, "-m", "venv", venv)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("venv: %w (%s)", err, strings.TrimSpace(stderr.String()))
+		}
+	}
+	py := argosPythonPath()
+	if py == "" {
+		return fmt.Errorf("venv python missing")
+	}
+	appLogs.Emit("info", "translate", "Installing argostranslate into venv")
+	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pip", "argostranslate")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.Stdout = io.Discard
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("pip: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	}
+	appArgos.mu.Lock()
+	appArgos.closeLocked()
+	appArgos.mu.Unlock()
+	return nil
+}
+
+func installArgosPairs(pairs []string) error {
+	if !argosInstalled() {
+		if err := runArgosVenvSetup(); err != nil {
+			return err
+		}
+	}
+	if len(pairs) == 0 {
+		for _, p := range curatedArgosPairs {
+			pairs = append(pairs, p.ID)
+		}
+	}
+	out, err := appArgos.call(map[string]any{
+		"op":    "install_packages",
+		"pairs": pairs,
+	})
+	if err != nil {
+		return err
+	}
+	if msg, _ := out["message"].(string); msg != "" {
+		appLogs.Emit("info", "translate", msg)
+	}
+	return nil
+}
+
+func doTranslate(q, source, target string, split bool) (map[string]any, error) {
+	q = clipTranslateText(q)
+	tgt := normalizeTranslateLang(target)
+	if q == "" || tgt == "" {
+		return nil, fmt.Errorf("q and target required")
+	}
+	src := normalizeTranslateLang(source)
+	if src == "" {
+		src = "auto"
+	}
+	out, err := appArgos.call(map[string]any{
+		"op":     "translate",
+		"q":      q,
+		"source": src,
+		"target": tgt,
+		"split":  split,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"translatedText": out["translatedText"],
+		"text":           out["translatedText"],
+		"detectedSource": out["detectedSource"],
+		"segments":       out["segments"],
+		"source":         src,
+		"target":         tgt,
+	}, nil
+}
+
+func doTranslateBatch(items []translateItem, source, target string, split bool) (map[string]any, error) {
+	if len(items) == 0 {
+		return nil, fmt.Errorf("items required")
+	}
+	if len(items) > maxTranslateBatch {
+		return nil, fmt.Errorf("too many items (max %d)", maxTranslateBatch)
+	}
+	tgt := normalizeTranslateLang(target)
+	payloadItems := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		q := clipTranslateText(it.Q)
+		if q == "" {
+			continue
+		}
+		row := map[string]any{"q": q}
+		if it.Source != "" {
+			row["source"] = normalizeTranslateLang(it.Source)
+			if row["source"] == "" {
+				row["source"] = "auto"
+			}
+		}
+		if it.Target != "" {
+			row["target"] = normalizeTranslateLang(it.Target)
+		}
+		if it.ID != "" {
+			row["id"] = it.ID
+		}
+		if it.Split != nil {
+			row["split"] = *it.Split
+		}
+		payloadItems = append(payloadItems, row)
+	}
+	if len(payloadItems) == 0 {
+		return nil, fmt.Errorf("items required")
+	}
+	src := normalizeTranslateLang(source)
+	if src == "" {
+		src = "auto"
+	}
+	req := map[string]any{
+		"op":     "batch",
+		"items":  payloadItems,
+		"source": src,
+		"split":  split,
+	}
+	if tgt != "" {
+		req["target"] = tgt
+	}
+	out, err := appArgos.call(req)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"translations": out["translations"]}, nil
+}
+
+func handleTranslate(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		q := r.URL.Query().Get("q")
+		if q == "" {
+			q = r.URL.Query().Get("text")
+		}
+		source := r.URL.Query().Get("source")
+		if source == "" {
+			source = "auto"
+		}
+		target := r.URL.Query().Get("target")
+		split := r.URL.Query().Get("split") != "0" && r.URL.Query().Get("split") != "false"
+		out, err := doTranslate(q, source, target, split)
+		if err != nil {
+			appLogs.Emit("error", "translate", err.Error())
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		appLogs.Emit("info", "translate", fmt.Sprintf("%s→%s · %d chars", out["source"], out["target"], len(q)))
+		writeJSON(w, http.StatusOK, out)
+	case http.MethodPost:
+		var body translateReq
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "invalid json body", http.StatusBadRequest)
+			return
+		}
+		split := true
+		if body.Split != nil {
+			split = *body.Split
+		}
+		if len(body.Items) > 0 {
+			out, err := doTranslateBatch(body.Items, body.Source, body.Target, split)
+			if err != nil {
+				appLogs.Emit("error", "translate", err.Error())
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			appLogs.Emit("info", "translate", fmt.Sprintf("batch · %d items", len(body.Items)))
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+		q := body.Q
+		if q == "" {
+			q = body.Text
+		}
+		source := body.Source
+		if source == "" {
+			source = "auto"
+		}
+		out, err := doTranslate(q, source, body.Target, split)
+		if err != nil {
+			appLogs.Emit("error", "translate", err.Error())
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		appLogs.Emit("info", "translate", fmt.Sprintf("%s→%s · %d chars", out["source"], out["target"], len(q)))
+		writeJSON(w, http.StatusOK, out)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func handleTranslateEngines(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	engines := listTranslateEngines()
+	ready := false
+	for _, e := range engines {
+		if e.Ready {
+			ready = true
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"engines":    engines,
+		"ready":      ready,
+		"models":     curatedArgosPairs,
+		"newsUrl":    "http://127.0.0.1:18080/translate",
+		"venv":       argosVenvDir(),
+		"checkedAt":  time.Now().Format(time.RFC3339),
+	})
+}
+
+func handleTranslateInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Action string   `json:"action"` // engine | packages
+		Pairs  []string `json:"pairs"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	action := body.Action
+	if action == "" {
+		action = "engine"
+	}
+	switch action {
+	case "engine":
+		if err := runArgosVenvSetup(); err != nil {
+			appLogs.Emit("error", "translate", "install engine failed: "+err.Error())
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "engines": listTranslateEngines()})
+	case "packages":
+		if err := installArgosPairs(body.Pairs); err != nil {
+			appLogs.Emit("error", "translate", "install packages failed: "+err.Error())
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"packages": listArgosPackages(),
+			"engines":  listTranslateEngines(),
+		})
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown action"})
+	}
+}

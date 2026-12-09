@@ -206,6 +206,9 @@ func main() {
 	mux.HandleFunc("/tts/voices", withCORS(handleTTSVoices))
 	mux.HandleFunc("/tts/engines", withCORS(handleTTSEngines))
 	mux.HandleFunc("/tts/models/download", withCORS(handleTTSModelDownload))
+	mux.HandleFunc("/translate", withCORS(handleTranslate))
+	mux.HandleFunc("/translate/engines", withCORS(handleTranslateEngines))
+	mux.HandleFunc("/translate/install", withCORS(handleTranslateInstall))
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
 		log.Fatal(err)
