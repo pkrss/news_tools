@@ -48,7 +48,7 @@ In news Tools → Speak, choose **Local helper** (or paste the URL as Custom spe
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel (Control + Logs tabs) |
+| `/` | GET | Control panel (Control + CORS + Logs tabs) |
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{humanInteract}` (default `true`) |
 | `/api/status` | GET | Settings + challenge state |

@@ -429,44 +429,11 @@
 
     <nav class="tabs" role="tablist">
       <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">Control</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="cors">CORS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
     </nav>
 
     <div class="panel active" id="panel-control" role="tabpanel">
-    <section>
-      <h2>Human interaction</h2>
-      <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
-      <div class="row">
-        <div>
-          <label for="humanInteract">Allow human verification</label>
-          <span class="desc">Default on. Disable to fail fast on Cloudflare challenges.</span>
-        </div>
-        <label class="switch" title="Toggle human verification">
-          <input type="checkbox" id="humanInteract" checked />
-          <span></span>
-        </label>
-      </div>
-      <div class="challenge" id="challengeBox">
-        <strong>Verification in progress</strong>
-        <div>Complete the Cloudflare check in the opened browser window.</div>
-        <div style="margin-top:0.4rem"><code id="challengeUrl"></code></div>
-      </div>
-    </section>
-
-    <section>
-      <h2>RSS proxy</h2>
-      <p class="hint">Fetch a remote feed through this helper (same as <code>/rss?url=</code>).</p>
-      <div class="field">
-        <label for="rssUrl">Feed URL</label>
-        <input type="text" id="rssUrl" placeholder="https://example.com/feed.xml" spellcheck="false" />
-      </div>
-      <div class="actions">
-        <button type="button" id="fetchRss">Fetch</button>
-        <button type="button" class="secondary" id="clearLog">Clear log</button>
-      </div>
-      <pre class="log" id="log"></pre>
-    </section>
-
     <section>
       <h2>TTS engines</h2>
       <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper).</p>
@@ -523,6 +490,42 @@
         <input type="text" id="newsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
+    </section>
+    </div>
+
+    <div class="panel" id="panel-cors" role="tabpanel">
+    <section>
+      <h2>Human interaction</h2>
+      <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
+      <div class="row">
+        <div>
+          <label for="humanInteract">Allow human verification</label>
+          <span class="desc">Default on. Disable to fail fast on Cloudflare challenges.</span>
+        </div>
+        <label class="switch" title="Toggle human verification">
+          <input type="checkbox" id="humanInteract" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="challenge" id="challengeBox">
+        <strong>Verification in progress</strong>
+        <div>Complete the Cloudflare check in the opened browser window.</div>
+        <div style="margin-top:0.4rem"><code id="challengeUrl"></code></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>RSS proxy</h2>
+      <p class="hint">Fetch a remote feed through this helper (same as <code>/rss?url=</code>).</p>
+      <div class="field">
+        <label for="rssUrl">Feed URL</label>
+        <input type="text" id="rssUrl" placeholder="https://example.com/feed.xml" spellcheck="false" />
+      </div>
+      <div class="actions">
+        <button type="button" id="fetchRss">Fetch</button>
+        <button type="button" class="secondary" id="clearLog">Clear log</button>
+      </div>
+      <pre class="log" id="log"></pre>
     </section>
     </div>
 
