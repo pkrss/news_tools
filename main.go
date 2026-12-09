@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +22,7 @@ var (
 	appSettings  = newSettingsStore()
 	appJar       = newCookieJar()
 	appChallenge challengeState
+	appLogs      = newLogHub()
 )
 
 func withCORS(next http.HandlerFunc) http.HandlerFunc {
@@ -63,7 +65,9 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid json body", http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, http.StatusOK, appSettings.set(s))
+		saved := appSettings.set(s)
+		appLogs.Emit("info", "settings", "humanInteract="+strconv.FormatBool(saved.HumanInteract))
+		writeJSON(w, http.StatusOK, saved)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
@@ -87,10 +91,12 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 
 	parsed, err := url.ParseRequestURI(rawURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		appLogs.Emit("warn", "proxy", "invalid RSS url: "+rawURL)
 		http.Error(w, "invalid url", http.StatusBadRequest)
 		return
 	}
 
+	appLogs.Emit("info", "proxy", "RSS GET "+parsed.String())
 	client := &http.Client{Timeout: 15 * time.Second, Jar: appJar}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsed.String(), nil)
 	if err != nil {
@@ -102,18 +108,21 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := client.Do(req)
 	if err != nil {
+		appLogs.Emit("error", "proxy", "RSS fetch failed: "+err.Error())
 		http.Error(w, "fetch failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if err != nil {
+		appLogs.Emit("error", "proxy", "RSS read failed: "+err.Error())
 		http.Error(w, "read failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 
 	if isCloudflareChallenge(resp.StatusCode, resp.Header, body) {
 		if !appSettings.get().HumanInteract {
+			appLogs.Emit("warn", "proxy", "Cloudflare challenge blocked (humanInteract=false): "+parsed.String())
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error":   "cloudflare_challenge",
 				"message": "Cloudflare challenge detected; enable humanInteract to verify in a browser",
@@ -122,8 +131,9 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		log.Printf("Cloudflare challenge for %s — opening browser for human verification", parsed.String())
+		appLogs.Emit("warn", "proxy", "Cloudflare challenge — opening browser: "+parsed.String())
 		if err := waitCloudflareInBrowser(r.Context(), parsed.String(), appJar, &appChallenge); err != nil {
+			appLogs.Emit("error", "proxy", "Cloudflare verification failed: "+err.Error())
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error":   "cloudflare_challenge_failed",
 				"message": err.Error(),
@@ -131,19 +141,23 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		appLogs.Emit("info", "proxy", "Cloudflare verification OK, retrying fetch")
 
 		resp2, err := client.Do(req.Clone(r.Context()))
 		if err != nil {
+			appLogs.Emit("error", "proxy", "RSS retry failed: "+err.Error())
 			http.Error(w, "fetch after challenge failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 		body, err = io.ReadAll(resp2.Body)
 		resp2.Body.Close()
 		if err != nil {
+			appLogs.Emit("error", "proxy", "RSS retry read failed: "+err.Error())
 			http.Error(w, "read after challenge failed: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 		if isCloudflareChallenge(resp2.StatusCode, resp2.Header, body) {
+			appLogs.Emit("error", "proxy", "Still blocked after verification: "+parsed.String())
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error":   "cloudflare_challenge_persisted",
 				"message": "Still blocked after verification; try again",
@@ -154,6 +168,7 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		resp = resp2
 	}
 
+	appLogs.Emit("info", "proxy", "RSS "+resp.Status+" · "+strconv.Itoa(len(body))+" bytes · "+parsed.Host)
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	} else {
@@ -177,11 +192,14 @@ func openBrowser(url string) {
 }
 
 func main() {
+	appLogs.hookStdLog()
+
 	addr := "127.0.0.1:18080"
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", withCORS(handleHealth))
 	mux.HandleFunc("/api/settings", withCORS(handleSettings))
 	mux.HandleFunc("/api/status", withCORS(handleStatus))
+	mux.HandleFunc("/api/logs/ws", appLogs.ServeWS)
 	mux.HandleFunc("/rss", withCORS(handleRSS))
 	mux.HandleFunc("/tts", withCORS(handleTTSAudio))
 	mux.HandleFunc("/tts/speak", withCORS(handleSpeak))

@@ -48,10 +48,11 @@ In news Tools → Speak, choose **Local helper** (or paste the URL as Custom spe
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel |
+| `/` | GET | Control panel (Control + Logs tabs) |
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{humanInteract}` (default `true`) |
 | `/api/status` | GET | Settings + challenge state |
+| `/api/logs/ws` | WS | Real-time logs (proxy, TTS, system); replays recent history |
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |
 | `/tts` | GET/POST | `{text\|q, lang?, voice?, rate?}` → `audio/wav` |
 | `/tts/speak` | POST | Queue local system speak |

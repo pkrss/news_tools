@@ -40,6 +40,7 @@
       margin: 0 auto;
       padding: 2.5rem 1.25rem 4rem;
     }
+    .wrap.wide { max-width: 960px; }
 
     header h1 {
       margin: 0;
@@ -52,6 +53,99 @@
       color: var(--muted);
       max-width: 40rem;
     }
+
+    .tabs {
+      display: flex;
+      gap: 0.35rem;
+      margin-top: 1.5rem;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 0;
+    }
+    .tabs button {
+      appearance: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 8px 8px 0 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.92rem;
+      padding: 0.55rem 0.95rem;
+      cursor: pointer;
+      margin-bottom: -1px;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    .tabs button:hover {
+      color: var(--ink);
+      background: color-mix(in srgb, var(--bg2) 55%, transparent);
+    }
+    .tabs button.active {
+      color: var(--ink);
+      border-bottom-color: var(--accent);
+      background: transparent;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .live-log-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .live-log-meta {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+    .filters button {
+      font-size: 0.78rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+    }
+    .filters button.active {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    pre.live-log {
+      margin: 0;
+      padding: 0.85rem 1rem;
+      min-height: 22rem;
+      max-height: min(62vh, 560px);
+      overflow: auto;
+      border-radius: 10px;
+      background: #0a0e13;
+      border: 1px solid var(--line);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.76rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .log-line { display: block; }
+    .log-line .ts { color: #5a6a7c; }
+    .log-line .cat {
+      display: inline-block;
+      min-width: 4.2rem;
+      color: var(--accent);
+      font-weight: 500;
+    }
+    .log-line.level-warn .cat { color: var(--warn); }
+    .log-line.level-error .cat { color: var(--bad); }
+    .log-line.level-error { color: #f0b4b4; }
+    .log-line.level-warn { color: #e8d5a0; }
+    .log-empty { color: var(--muted); }
 
     .status-row {
       display: flex;
@@ -323,7 +417,7 @@
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <div class="wrap" id="wrap">
     <header>
       <h1>PKRSS Local Helper</h1>
       <p>Control panel for the local CORS proxy and TTS used by news.pkrss.com. Choose a system engine, install the recommended package, or download a small Piper model.</p>
@@ -333,6 +427,12 @@
       </div>
     </header>
 
+    <nav class="tabs" role="tablist">
+      <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">Control</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
+    </nav>
+
+    <div class="panel active" id="panel-control" role="tabpanel">
     <section>
       <h2>Human interaction</h2>
       <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
@@ -424,6 +524,32 @@
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
     </section>
+    </div>
+
+    <div class="panel" id="panel-logs" role="tabpanel">
+      <section style="margin-top:1.25rem">
+        <h2>Live logs</h2>
+        <p class="hint">WebSocket stream of proxied requests and runtime events. History is replayed on connect.</p>
+        <div class="live-log-toolbar">
+          <div class="live-log-meta">
+            <span class="dot" id="wsDot"></span>
+            <span id="wsText">Connecting…</span>
+          </div>
+          <div class="actions">
+            <div class="filters" id="logFilters">
+              <button type="button" class="secondary active" data-filter="all">All</button>
+              <button type="button" class="secondary" data-filter="proxy">Proxy</button>
+              <button type="button" class="secondary" data-filter="tts">TTS</button>
+              <button type="button" class="secondary" data-filter="system">System</button>
+              <button type="button" class="secondary" data-filter="settings">Settings</button>
+            </div>
+            <button type="button" class="secondary" id="clearLiveLog">Clear</button>
+            <button type="button" class="secondary" id="pauseLiveLog">Pause</button>
+          </div>
+        </div>
+        <pre class="live-log" id="liveLog"><span class="log-empty">Waiting for events…</span></pre>
+      </section>
+    </div>
   </div>
 
   <script>
@@ -702,9 +828,98 @@
       }
     });
 
+    // —— Tabs ——
+    const wrap = $("wrap");
+    document.querySelectorAll(".tabs [data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.getAttribute("data-tab");
+        document.querySelectorAll(".tabs [data-tab]").forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        document.querySelectorAll(".panel").forEach((p) => {
+          p.classList.toggle("active", p.id === "panel-" + tab);
+        });
+        wrap.classList.toggle("wide", tab === "logs");
+      });
+    });
+
+    // —— Live logs (WebSocket) ——
+    const liveLogEl = $("liveLog");
+    const liveEntries = [];
+    let logFilter = "all";
+    let logPaused = false;
+    let wsReconnectTimer = null;
+
+    function setWsStatus(ok, text) {
+      $("wsDot").className = "dot " + (ok ? "ok" : "bad");
+      $("wsText").textContent = text;
+    }
+
+    function renderLiveLog() {
+      const rows = liveEntries.filter((e) => logFilter === "all" || e.category === logFilter);
+      if (!rows.length) {
+        liveLogEl.innerHTML = `<span class="log-empty">${liveEntries.length ? "No events in this filter." : "Waiting for events…"}</span>`;
+        return;
+      }
+      liveLogEl.innerHTML = rows.map((e) => {
+        const lvl = escapeAttr(e.level || "info");
+        return `<span class="log-line level-${lvl}"><span class="ts">${escapeHtml(e.time)}</span> <span class="cat">${escapeHtml(e.category)}</span> ${escapeHtml(e.message)}</span>`;
+      }).join("\n");
+      if (!logPaused) liveLogEl.scrollTop = liveLogEl.scrollHeight;
+    }
+
+    function pushLiveEntry(e) {
+      if (!e || !e.message) return;
+      liveEntries.push({
+        time: e.time || new Date().toLocaleTimeString(),
+        level: e.level || "info",
+        category: e.category || "system",
+        message: e.message,
+      });
+      if (liveEntries.length > 800) liveEntries.splice(0, liveEntries.length - 800);
+      if (!logPaused) renderLiveLog();
+    }
+
+    function connectLogsWS() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(proto + "//" + location.host + "/api/logs/ws");
+      setWsStatus(false, "Connecting…");
+      ws.onopen = () => setWsStatus(true, "Live · connected");
+      ws.onmessage = (ev) => {
+        try { pushLiveEntry(JSON.parse(ev.data)); }
+        catch { pushLiveEntry({ level: "info", category: "system", message: String(ev.data) }); }
+      };
+      ws.onclose = () => {
+        setWsStatus(false, "Disconnected — retrying…");
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = setTimeout(connectLogsWS, 1500);
+      };
+      ws.onerror = () => { try { ws.close(); } catch {} };
+    }
+
+    $("logFilters").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-filter]");
+      if (!btn) return;
+      logFilter = btn.getAttribute("data-filter");
+      $("logFilters").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLiveLog();
+    });
+    $("clearLiveLog").addEventListener("click", () => {
+      liveEntries.length = 0;
+      renderLiveLog();
+    });
+    $("pauseLiveLog").addEventListener("click", () => {
+      logPaused = !logPaused;
+      $("pauseLiveLog").textContent = logPaused ? "Resume" : "Pause";
+      if (!logPaused) renderLiveLog();
+    });
+
     refreshHealth();
     loadSettings().catch((e) => log("Settings load failed: " + e.message));
     loadEngines().then(loadVoices).catch((e) => log("Engines load failed: " + e.message));
+    connectLogsWS();
     setInterval(refreshHealth, 8000);
     setInterval(pollStatus, 1500);
   </script>

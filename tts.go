@@ -704,6 +704,14 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+func ttsPreview(text string) string {
+	t := strings.TrimSpace(text)
+	if len(t) > 60 {
+		return t[:60] + "…"
+	}
+	return t
+}
+
 func handleTTSAudio(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -714,14 +722,17 @@ func handleTTSAudio(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	appLogs.Emit("info", "tts", "audio "+r.Method+" lang="+firstNonEmpty(req.Lang, "auto")+" · "+ttsPreview(req.Text))
 	wav, usedVoice, engine, err := synthesizeWAV(req.Text, req.Lang, req.Voice, req.Rate)
 	if err != nil {
+		appLogs.Emit("error", "tts", "audio failed: "+err.Error())
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"error":   "tts_unavailable",
 			"message": err.Error(),
 		})
 		return
 	}
+	appLogs.Emit("info", "tts", "audio OK · "+engine+" · "+usedVoice+" · "+strconv.Itoa(len(wav))+" bytes")
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("X-TTS-Engine", engine)
 	w.Header().Set("X-TTS-Voice", usedVoice)
@@ -741,8 +752,10 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	appLogs.Emit("info", "tts", "speak queued · "+ttsPreview(req.Text))
 	go func() {
 		if err := speakSystemTTS(req.Text, req.Lang, req.Voice, req.Rate); err != nil {
+			appLogs.Emit("error", "tts", "speak failed: "+err.Error())
 			log.Printf("TTS speak error: %v", err)
 		}
 	}()
@@ -795,7 +808,9 @@ func handleTTSModelDownload(w http.ResponseWriter, r *http.Request) {
 	jsonURL := strings.TrimSuffix(spec.URL, ".onnx") + ".onnx.json"
 	jsonDest := dest + ".json"
 
+	appLogs.Emit("info", "tts", "downloading Piper model "+spec.ID)
 	if err := downloadFile(spec.URL, dest); err != nil {
+		appLogs.Emit("error", "tts", "model download failed: "+err.Error())
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
 	}
@@ -803,6 +818,7 @@ func handleTTSModelDownload(w http.ResponseWriter, r *http.Request) {
 	if err := downloadFile(jsonURL, jsonDest); err != nil {
 		log.Printf("piper model json download: %v", err)
 	}
+	appLogs.Emit("info", "tts", "model saved: "+dest)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": "ok",
 		"id":     spec.ID,
