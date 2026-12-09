@@ -227,6 +227,26 @@
       font-size: 0.82rem;
       font-weight: 400;
     }
+    .row-end {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-shrink: 0;
+    }
+    .hours-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-weight: 400;
+      white-space: nowrap;
+    }
+    .hours-inline input[type="number"] {
+      width: 4.2rem;
+      padding: 0.35rem 0.45rem;
+      font-size: 0.85rem;
+    }
 
     .switch {
       position: relative;
@@ -863,44 +883,38 @@
         <textarea id="corsWhitelist" class="host-list" placeholder="feeds.bbci.co.uk&#10;www.reddit.com" spellcheck="false" disabled></textarea>
       </div>
       <div class="row" style="margin-top:1rem">
-        <div>
-          <label for="corsBlock404Enabled">Block on 404</label>
-          <span class="desc">When a fetch returns 404, temporarily block that host.</span>
+        <label for="corsBlockServerErrorEnabled">Block on server error</label>
+        <div class="row-end">
+          <label class="hours-inline" for="corsBlockServerErrorHours" title="Block duration in hours">
+            <input type="number" id="corsBlockServerErrorHours" min="1" max="8760" step="1" value="72" />
+            <span>h</span>
+          </label>
+          <label class="switch" title="Block hosts on 404/5xx (502/503/…)">
+            <input type="checkbox" id="corsBlockServerErrorEnabled" checked />
+            <span></span>
+          </label>
         </div>
-        <label class="switch" title="Toggle block on 404">
-          <input type="checkbox" id="corsBlock404Enabled" />
-          <span></span>
-        </label>
       </div>
-      <div id="corsBlock404Fields" style="margin-top:0.85rem">
-        <div class="field">
-          <label for="corsBlock404Hours">Block hours</label>
-          <input type="number" id="corsBlock404Hours" min="1" max="8760" step="1" value="72" disabled />
-        </div>
-        <div class="field" style="margin-bottom:0">
-          <label>Blocked hosts (404)</label>
-          <div class="temp-block-list" id="corsBlock404List"></div>
-        </div>
+      <div class="field" style="margin-top:0.55rem;margin-bottom:0">
+        <label>Blocked hosts (server error)</label>
+        <div class="temp-block-list" id="corsBlockServerErrorList"></div>
       </div>
       <div class="row" style="margin-top:1rem">
-        <div>
-          <label for="corsBlockHumanFailEnabled">Block on human verification fail</label>
-          <span class="desc">When verification is cancelled or fails, temporarily block that host.</span>
+        <label for="corsBlockHumanFailEnabled">Block on human verification fail</label>
+        <div class="row-end">
+          <label class="hours-inline" for="corsBlockHumanFailHours" title="Block duration in hours">
+            <input type="number" id="corsBlockHumanFailHours" min="1" max="8760" step="1" value="72" />
+            <span>h</span>
+          </label>
+          <label class="switch" title="Block hosts when human verification is cancelled or fails">
+            <input type="checkbox" id="corsBlockHumanFailEnabled" checked />
+            <span></span>
+          </label>
         </div>
-        <label class="switch" title="Toggle block on human verification fail">
-          <input type="checkbox" id="corsBlockHumanFailEnabled" />
-          <span></span>
-        </label>
       </div>
-      <div id="corsBlockHumanFailFields" style="margin-top:0.85rem">
-        <div class="field">
-          <label for="corsBlockHumanFailHours">Block hours</label>
-          <input type="number" id="corsBlockHumanFailHours" min="1" max="8760" step="1" value="72" disabled />
-        </div>
-        <div class="field" style="margin-bottom:0">
-          <label>Blocked hosts (human fail)</label>
-          <div class="temp-block-list" id="corsBlockHumanFailList"></div>
-        </div>
+      <div class="field" style="margin-top:0.55rem;margin-bottom:0">
+        <label>Blocked hosts (human fail)</label>
+        <div class="temp-block-list" id="corsBlockHumanFailList"></div>
       </div>
     </details>
 
@@ -1261,7 +1275,7 @@
       return list.join("\n");
     }
 
-    let corsBlock404List = [];
+    let corsBlockServerErrorList = [];
     let corsBlockHumanFailList = [];
 
     function normalizeTempBlockList(list) {
@@ -1315,14 +1329,14 @@
     }
 
     function refreshTempBlockLists() {
-      renderTempBlockList("corsBlock404List", corsBlock404List, "404");
+      renderTempBlockList("corsBlockServerErrorList", corsBlockServerErrorList, "server");
       renderTempBlockList("corsBlockHumanFailList", corsBlockHumanFailList, "human");
     }
 
     function removeTempBlock(kind, host) {
       host = String(host || "").toLowerCase();
-      if (kind === "404") {
-        corsBlock404List = corsBlock404List.filter((e) => e.host !== host);
+      if (kind === "server") {
+        corsBlockServerErrorList = corsBlockServerErrorList.filter((e) => e.host !== host);
       } else {
         corsBlockHumanFailList = corsBlockHumanFailList.filter((e) => e.host !== host);
       }
@@ -1341,11 +1355,11 @@
       if (typeof s.corsWhitelistEnabled === "boolean") $("corsWhitelistEnabled").checked = s.corsWhitelistEnabled;
       if (Array.isArray(s.corsBlacklist)) $("corsBlacklist").value = formatHostList(s.corsBlacklist);
       if (Array.isArray(s.corsWhitelist)) $("corsWhitelist").value = formatHostList(s.corsWhitelist);
-      if (typeof s.corsBlock404Enabled === "boolean") $("corsBlock404Enabled").checked = s.corsBlock404Enabled;
-      if (typeof s.corsBlock404Hours === "number" && s.corsBlock404Hours > 0) {
-        $("corsBlock404Hours").value = String(s.corsBlock404Hours);
+      if (typeof s.corsBlockServerErrorEnabled === "boolean") $("corsBlockServerErrorEnabled").checked = s.corsBlockServerErrorEnabled;
+      if (typeof s.corsBlockServerErrorHours === "number" && s.corsBlockServerErrorHours > 0) {
+        $("corsBlockServerErrorHours").value = String(s.corsBlockServerErrorHours);
       }
-      if (Array.isArray(s.corsBlock404List)) corsBlock404List = normalizeTempBlockList(s.corsBlock404List);
+      if (Array.isArray(s.corsBlockServerErrorList)) corsBlockServerErrorList = normalizeTempBlockList(s.corsBlockServerErrorList);
       if (typeof s.corsBlockHumanFailEnabled === "boolean") $("corsBlockHumanFailEnabled").checked = s.corsBlockHumanFailEnabled;
       if (typeof s.corsBlockHumanFailHours === "number" && s.corsBlockHumanFailHours > 0) {
         $("corsBlockHumanFailHours").value = String(s.corsBlockHumanFailHours);
@@ -1366,7 +1380,7 @@
 
     function collectSettings() {
       const rpm = parseInt($("rateLimitPerMinute").value, 10);
-      const h404 = parseInt($("corsBlock404Hours").value, 10);
+      const hServer = parseInt($("corsBlockServerErrorHours").value, 10);
       const hHuman = parseInt($("corsBlockHumanFailHours").value, 10);
       return {
         apiPrefix: ($("apiPrefix").value || "").trim(),
@@ -1378,9 +1392,9 @@
         corsWhitelistEnabled: !!$("corsWhitelistEnabled").checked,
         corsBlacklist: parseHostList($("corsBlacklist").value),
         corsWhitelist: parseHostList($("corsWhitelist").value),
-        corsBlock404Enabled: !!$("corsBlock404Enabled").checked,
-        corsBlock404Hours: Number.isFinite(h404) && h404 > 0 ? h404 : 72,
-        corsBlock404List: corsBlock404List.slice(),
+        corsBlockServerErrorEnabled: !!$("corsBlockServerErrorEnabled").checked,
+        corsBlockServerErrorHours: Number.isFinite(hServer) && hServer > 0 ? hServer : 72,
+        corsBlockServerErrorList: corsBlockServerErrorList.slice(),
         corsBlockHumanFailEnabled: !!$("corsBlockHumanFailEnabled").checked,
         corsBlockHumanFailHours: Number.isFinite(hHuman) && hHuman > 0 ? hHuman : 72,
         corsBlockHumanFailList: corsBlockHumanFailList.slice(),
@@ -1396,8 +1410,8 @@
       const whiteOn = !!$("corsWhitelistEnabled").checked;
       $("corsBlacklist").disabled = !blackOn;
       $("corsWhitelist").disabled = !whiteOn;
-      const block404On = !!$("corsBlock404Enabled").checked;
-      $("corsBlock404Hours").disabled = !block404On;
+      const blockServerOn = !!$("corsBlockServerErrorEnabled").checked;
+      $("corsBlockServerErrorHours").disabled = !blockServerOn;
       const blockHumanOn = !!$("corsBlockHumanFailEnabled").checked;
       $("corsBlockHumanFailHours").disabled = !blockHumanOn;
     }
@@ -1434,9 +1448,9 @@
       const corsMode = s.corsWhitelistEnabled
         ? `whitelist(${(s.corsWhitelist || []).length})`
         : (s.corsBlacklistEnabled ? `blacklist(${(s.corsBlacklist || []).length})` : "off");
-      const b404 = s.corsBlock404Enabled ? `404(${(s.corsBlock404List || []).length}@${s.corsBlock404Hours}h)` : "off";
+      const bServer = s.corsBlockServerErrorEnabled ? `serverErr(${(s.corsBlockServerErrorList || []).length}@${s.corsBlockServerErrorHours}h)` : "off";
       const bHuman = s.corsBlockHumanFailEnabled ? `humanFail(${(s.corsBlockHumanFailList || []).length}@${s.corsBlockHumanFailHours}h)` : "off";
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · cors=${corsMode} · block404=${b404} · blockHuman=${bHuman} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -1464,8 +1478,8 @@
           if (typeof j.settings.humanInteract === "boolean") {
             $("humanInteract").checked = j.settings.humanInteract;
           }
-          if (Array.isArray(j.settings.corsBlock404List)) {
-            corsBlock404List = normalizeTempBlockList(j.settings.corsBlock404List);
+          if (Array.isArray(j.settings.corsBlockServerErrorList)) {
+            corsBlockServerErrorList = normalizeTempBlockList(j.settings.corsBlockServerErrorList);
           }
           if (Array.isArray(j.settings.corsBlockHumanFailList)) {
             corsBlockHumanFailList = normalizeTempBlockList(j.settings.corsBlockHumanFailList);
@@ -1713,11 +1727,11 @@
     });
     $("corsBlacklist").addEventListener("change", saveSettings);
     $("corsWhitelist").addEventListener("change", saveSettings);
-    $("corsBlock404Enabled").addEventListener("change", () => { syncCorsFilterFields(); saveSettings(); });
-    $("corsBlock404Hours").addEventListener("change", saveSettings);
+    $("corsBlockServerErrorEnabled").addEventListener("change", () => { syncCorsFilterFields(); saveSettings(); });
+    $("corsBlockServerErrorHours").addEventListener("change", saveSettings);
     $("corsBlockHumanFailEnabled").addEventListener("change", () => { syncCorsFilterFields(); saveSettings(); });
     $("corsBlockHumanFailHours").addEventListener("change", saveSettings);
-    $("corsBlock404List").addEventListener("click", (ev) => {
+    $("corsBlockServerErrorList").addEventListener("click", (ev) => {
       const btn = ev.target.closest("button[data-host]");
       if (!btn) return;
       removeTempBlock(btn.getAttribute("data-kind"), btn.getAttribute("data-host"));

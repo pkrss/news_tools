@@ -207,9 +207,9 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		resp = resp2
 	}
 
-	if resp.StatusCode == http.StatusNotFound {
-		if appSettings.addCorsBlock404(host) {
-			appLogs.Emit("warn", "proxy", "temp block 404: "+host)
+	if isCorsBlockServerStatus(resp.StatusCode) {
+		if appSettings.addCorsBlockServerError(host) {
+			appLogs.Emit("warn", "proxy", "temp block server_error "+strconv.Itoa(resp.StatusCode)+": "+host)
 		}
 	}
 
