@@ -1,0 +1,21 @@
+---
+description: Project language, token thrift, and product purpose
+alwaysApply: true
+---
+
+# news_tools
+
+## Purpose
+
+Local helper for https://news.pkrss.com/v2/ (RSS reader). Listens on a local port so the web app can call it to bypass CORS and run system TTS.
+
+## Language
+
+- All code, comments, docs, commits, and agent replies: English only.
+
+## Token thrift
+
+- Prefer short docs and comments; no fluff or restated goals.
+- Minimal diffs; no drive-by refactors or unsolicited files.
+- Skip verbose logs, examples, and boilerplate unless required.
+- Agent replies: brief confirmation when work is done.
