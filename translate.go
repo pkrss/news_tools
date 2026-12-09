@@ -181,6 +181,7 @@ func (w *argosWorker) ensureLocked() error {
 	}
 	cmd := exec.Command(py, "-u", argosWorkerPath())
 	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -511,6 +512,7 @@ func runArgosVenvSetup() error {
 	appLogs.Emit("info", "translate", "pip install -U pip argostranslate (may take several minutes)…")
 	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pip", "argostranslate")
 	cmd.Env = append(os.Environ(), "PIP_DISABLE_PIP_VERSION_CHECK=1", "PYTHONUNBUFFERED=1")
+	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	if err := runLoggedCmd(cmd, "translate"); err != nil {
 		return fmt.Errorf("pip: %w", err)
 	}

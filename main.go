@@ -23,6 +23,7 @@ var (
 	appJar       = newCookieJar()
 	appChallenge challengeState
 	appLogs      = newLogHub()
+	appRate      = newRateLimiter()
 )
 
 func withCORS(next http.HandlerFunc) http.HandlerFunc {
@@ -65,8 +66,14 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid json body", http.StatusBadRequest)
 			return
 		}
+		prev := appSettings.get()
 		saved := appSettings.set(s)
-		appLogs.Emit("info", "settings", "humanInteract="+strconv.FormatBool(saved.HumanInteract))
+		appLogs.Emit("info", "settings", saved.summary())
+		if prev.ProxyEnabled != saved.ProxyEnabled || prev.ProxyURL != saved.ProxyURL {
+			appArgos.mu.Lock()
+			appArgos.closeLocked()
+			appArgos.mu.Unlock()
+		}
 		writeJSON(w, http.StatusOK, saved)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -97,7 +104,7 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	appLogs.Emit("info", "proxy", "RSS GET "+parsed.String())
-	client := &http.Client{Timeout: 15 * time.Second, Jar: appJar}
+	client := outboundClient(15*time.Second, appJar)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		http.Error(w, "failed to create request", http.StatusInternalServerError)
@@ -200,17 +207,17 @@ func main() {
 	mux.HandleFunc("/api/settings", withCORS(handleSettings))
 	mux.HandleFunc("/api/status", withCORS(handleStatus))
 	mux.HandleFunc("/api/logs/ws", appLogs.ServeWS)
-	mux.HandleFunc("/rss", withCORS(handleRSS))
-	mux.HandleFunc("/tts", withCORS(handleTTSAudio))
-	mux.HandleFunc("/tts/speak", withCORS(handleSpeak))
-	mux.HandleFunc("/tts/status", withCORS(handleSpeakStatus))
-	mux.HandleFunc("/tts/stop", withCORS(handleSpeakStop))
-	mux.HandleFunc("/tts/voices", withCORS(handleTTSVoices))
-	mux.HandleFunc("/tts/engines", withCORS(handleTTSEngines))
-	mux.HandleFunc("/tts/models/download", withCORS(handleTTSModelDownload))
-	mux.HandleFunc("/translate", withCORS(handleTranslate))
-	mux.HandleFunc("/translate/engines", withCORS(handleTranslateEngines))
-	mux.HandleFunc("/translate/install", withCORS(handleTranslateInstall))
+	mux.HandleFunc("/rss", wrapAPI(handleRSS))
+	mux.HandleFunc("/tts", wrapAPI(handleTTSAudio))
+	mux.HandleFunc("/tts/speak", wrapAPI(handleSpeak))
+	mux.HandleFunc("/tts/status", wrapAPI(handleSpeakStatus))
+	mux.HandleFunc("/tts/stop", wrapAPI(handleSpeakStop))
+	mux.HandleFunc("/tts/voices", wrapAPI(handleTTSVoices))
+	mux.HandleFunc("/tts/engines", wrapAPI(handleTTSEngines))
+	mux.HandleFunc("/tts/models/download", wrapAPI(handleTTSModelDownload))
+	mux.HandleFunc("/translate", wrapAPI(handleTranslate))
+	mux.HandleFunc("/translate/engines", wrapAPI(handleTranslateEngines))
+	mux.HandleFunc("/translate/install", wrapAPI(handleTranslateInstall))
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
 		log.Fatal(err)

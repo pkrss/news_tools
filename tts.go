@@ -966,7 +966,7 @@ func handleTTSModelDownload(w http.ResponseWriter, r *http.Request) {
 func downloadFile(url, dest string) error {
 	_ = os.MkdirAll(filepath.Dir(dest), 0o755)
 	tmp := dest + ".partial"
-	client := &http.Client{Timeout: 10 * time.Minute}
+	client := outboundClient(10*time.Minute, nil)
 	resp, err := client.Get(url)
 	if err != nil {
 		return err

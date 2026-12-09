@@ -303,7 +303,7 @@
     @media (max-width: 560px) {
       .grid2 { grid-template-columns: 1fr; }
     }
-    input[type="text"], textarea, select {
+    input[type="text"], input[type="number"], textarea, select {
       width: 100%;
       padding: 0.65rem 0.75rem;
       border-radius: 8px;
@@ -312,10 +312,14 @@
       color: var(--ink);
       font: inherit;
     }
-    input[type="text"]:focus, textarea:focus, select:focus {
+    input[type="text"]:focus, input[type="number"]:focus, textarea:focus, select:focus {
       outline: 2px solid var(--focus);
       outline-offset: 1px;
       border-color: var(--accent);
+    }
+    input:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
     textarea { min-height: 4.5rem; resize: vertical; }
 
@@ -539,6 +543,7 @@
       <button type="button" role="tab" aria-selected="false" data-tab="cors">CORS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
       <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="network">Network</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
     </nav>
 
@@ -738,6 +743,46 @@
     </details>
     </div>
 
+    <div class="panel" id="panel-network" role="tabpanel">
+    <details class="fold" open>
+      <summary>Client request limits</summary>
+      <p class="hint">Limit how often clients may call this helper (RSS, TTS, translate). Default: unlimited.</p>
+      <div class="row">
+        <div>
+          <label for="rateLimitEnabled">Enable rate limit</label>
+          <span class="desc">When off, requests are not throttled.</span>
+        </div>
+        <label class="switch" title="Toggle client rate limit">
+          <input type="checkbox" id="rateLimitEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field" style="margin-top:1rem" id="rateLimitFields">
+        <label for="rateLimitPerMinute">Max requests per minute (per client IP)</label>
+        <input type="number" id="rateLimitPerMinute" min="1" max="100000" step="1" value="60" />
+      </div>
+    </details>
+
+    <details class="fold" open>
+      <summary>Proxy server</summary>
+      <p class="hint">When enabled, all outbound network requests (RSS fetch, model downloads, Argos installs, Cloudflare browser) use this proxy.</p>
+      <div class="row">
+        <div>
+          <label for="proxyEnabled">Enable proxy</label>
+          <span class="desc">Off by default. Supports http, https, and socks5 URLs.</span>
+        </div>
+        <label class="switch" title="Toggle outbound proxy">
+          <input type="checkbox" id="proxyEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field" style="margin-top:1rem" id="proxyFields">
+        <label for="proxyURL">Proxy URL</label>
+        <input type="text" id="proxyURL" placeholder="http://127.0.0.1:7890" spellcheck="false" />
+      </div>
+    </details>
+    </div>
+
     <div class="panel" id="panel-logs" role="tabpanel">
       <section style="margin-top:1.25rem">
         <h2>Live logs</h2>
@@ -788,21 +833,52 @@
       }
     }
 
+    function applySettingsToForm(s) {
+      if (!s || typeof s !== "object") return;
+      if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
+      if (typeof s.rateLimitEnabled === "boolean") $("rateLimitEnabled").checked = s.rateLimitEnabled;
+      if (typeof s.rateLimitPerMinute === "number" && s.rateLimitPerMinute > 0) {
+        $("rateLimitPerMinute").value = String(s.rateLimitPerMinute);
+      }
+      if (typeof s.proxyEnabled === "boolean") $("proxyEnabled").checked = s.proxyEnabled;
+      if (typeof s.proxyURL === "string") $("proxyURL").value = s.proxyURL;
+      syncNetworkFields();
+    }
+
+    function collectSettings() {
+      const rpm = parseInt($("rateLimitPerMinute").value, 10);
+      return {
+        humanInteract: !!$("humanInteract").checked,
+        rateLimitEnabled: !!$("rateLimitEnabled").checked,
+        rateLimitPerMinute: Number.isFinite(rpm) && rpm > 0 ? rpm : 60,
+        proxyEnabled: !!$("proxyEnabled").checked,
+        proxyURL: ($("proxyURL").value || "").trim(),
+      };
+    }
+
+    function syncNetworkFields() {
+      const rateOn = !!$("rateLimitEnabled").checked;
+      $("rateLimitPerMinute").disabled = !rateOn;
+      const proxyOn = !!$("proxyEnabled").checked;
+      $("proxyURL").disabled = !proxyOn;
+    }
+
     async function loadSettings() {
       const r = await fetch("/api/settings");
       const s = await r.json();
-      $("humanInteract").checked = !!s.humanInteract;
+      applySettingsToForm(s);
     }
 
     async function saveSettings() {
-      const humanInteract = $("humanInteract").checked;
+      const body = collectSettings();
       const r = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ humanInteract }),
+        body: JSON.stringify(body),
       });
       const s = await r.json();
-      log(`Settings saved: humanInteract=${s.humanInteract}`);
+      applySettingsToForm(s);
+      log(`Settings saved: rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
     }
 
     let lastChallengeActive = false;
@@ -1051,6 +1127,10 @@
     }
 
     $("humanInteract").addEventListener("change", saveSettings);
+    $("rateLimitEnabled").addEventListener("change", () => { syncNetworkFields(); saveSettings(); });
+    $("rateLimitPerMinute").addEventListener("change", saveSettings);
+    $("proxyEnabled").addEventListener("change", () => { syncNetworkFields(); saveSettings(); });
+    $("proxyURL").addEventListener("change", saveSettings);
     $("ttsLang").addEventListener("change", refreshVoiceSelect);
     $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
     $("refreshEngines").addEventListener("click", () => {

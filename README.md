@@ -70,9 +70,9 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel (TTS + Translate + CORS + Logs) |
+| `/` | GET | Control panel (TTS + Translate + CORS + Network + Logs) |
 | `/health` | GET | Liveness |
-| `/api/settings` | GET/POST | `{humanInteract}` (default `true`) |
+| `/api/settings` | GET/POST | `{humanInteract, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
 | `/api/status` | GET | Settings + challenge state |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |

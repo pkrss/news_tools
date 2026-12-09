@@ -1,0 +1,91 @@
+package main
+
+import (
+	"net"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// outboundClient builds an HTTP client that honors the configured proxy.
+func outboundClient(timeout time.Duration, jar http.CookieJar) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if u := appSettings.get().proxyURLParsed(); u != nil {
+		transport.Proxy = http.ProxyURL(u)
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Jar:       jar,
+		Transport: transport,
+	}
+}
+
+type rateLimiter struct {
+	mu   sync.Mutex
+	hits map[string][]time.Time
+}
+
+func newRateLimiter() *rateLimiter {
+	return &rateLimiter{hits: make(map[string][]time.Time)}
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (rl *rateLimiter) allow(r *http.Request) bool {
+	s := appSettings.get()
+	if !s.RateLimitEnabled || s.RateLimitPerMinute <= 0 {
+		return true
+	}
+	ip := clientIP(r)
+	now := time.Now()
+	cutoff := now.Add(-time.Minute)
+
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	recent := rl.hits[ip][:0]
+	for _, t := range rl.hits[ip] {
+		if t.After(cutoff) {
+			recent = append(recent, t)
+		}
+	}
+	if len(recent) >= s.RateLimitPerMinute {
+		rl.hits[ip] = recent
+		return false
+	}
+	rl.hits[ip] = append(recent, now)
+
+	// Opportunistic prune of idle IPs
+	if len(rl.hits) > 256 {
+		for k, ts := range rl.hits {
+			if len(ts) == 0 || ts[len(ts)-1].Before(cutoff) {
+				delete(rl.hits, k)
+			}
+		}
+	}
+	return true
+}
+
+func withRateLimit(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !appRate.allow(r) {
+			appLogs.Emit("warn", "settings", "rate limited "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"error":   "rate_limited",
+				"message": "Client request rate limit exceeded",
+			})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func wrapAPI(next http.HandlerFunc) http.HandlerFunc {
+	return withCORS(withRateLimit(next))
+}

@@ -70,13 +70,15 @@ func applyCookiesToJar(jar http.CookieJar, pageURL string, cookies []*network.Co
 func waitCloudflareInBrowser(parent context.Context, targetURL string, jar http.CookieJar, state *challengeState) error {
 	state.begin(targetURL)
 
-	allocCtx, allocCancel := chromedp.NewExecAllocator(parent,
-		append(chromedp.DefaultExecAllocatorOptions[:],
-			chromedp.Flag("headless", false),
-			chromedp.Flag("disable-blink-features", "AutomationControlled"),
-			chromedp.UserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"),
-		)...,
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.Flag("headless", false),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		chromedp.UserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"),
 	)
+	if u := appSettings.get().proxyURLParsed(); u != nil {
+		opts = append(opts, chromedp.ProxyServer(u.String()))
+	}
+	allocCtx, allocCancel := chromedp.NewExecAllocator(parent, opts...)
 	defer allocCancel()
 
 	taskCtx, taskCancel := chromedp.NewContext(allocCtx)
