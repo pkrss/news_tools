@@ -82,5 +82,5 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
 | `/tts/engines` | GET | Engine status + install hints + Piper models |
 | `/tts/models/download` | POST | `{id}` download curated Piper voice |
 | `/translate` | GET/POST | `{q\|text, source?, target, split?}` or `{items:[…]}` |
-| `/translate/engines` | GET | Argos status + install hints + curated packs |
+| `/translate/engines` | GET | Argos status + install hints + available packs |
 | `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |

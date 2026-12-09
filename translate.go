@@ -329,6 +329,45 @@ func listArgosPackages() []string {
 	return pkgs
 }
 
+func listArgosModels() []argosPackageSpec {
+	if !argosInstalled() {
+		return curatedArgosPairs
+	}
+	out, err := appArgos.call(map[string]any{"op": "available_packages"})
+	if err != nil {
+		return curatedArgosPairs
+	}
+	raw, _ := out["models"].([]any)
+	prefer := map[string]string{}
+	for _, p := range curatedArgosPairs {
+		prefer[p.ID] = p.Label
+	}
+	var models []argosPackageSpec
+	for _, v := range raw {
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := m["id"].(string)
+		label, _ := m["label"].(string)
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if alt, ok := prefer[id]; ok {
+			label = alt
+		}
+		if strings.TrimSpace(label) == "" {
+			label = id
+		}
+		models = append(models, argosPackageSpec{ID: id, Label: label})
+	}
+	if len(models) == 0 {
+		return curatedArgosPairs
+	}
+	return models
+}
+
 func translateInstallHints() []string {
 	venv := argosVenvDir()
 	sysPy := systemPython()
@@ -690,7 +729,7 @@ func handleTranslateEngines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"engines":    engines,
 		"ready":      ready,
-		"models":     curatedArgosPairs,
+		"models":     listArgosModels(),
 		"newsUrl":    "http://127.0.0.1:18080/translate",
 		"venv":       argosVenvDir(),
 		"checkedAt":  time.Now().Format(time.RFC3339),

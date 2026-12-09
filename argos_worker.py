@@ -317,6 +317,35 @@ def installed_packages() -> list[str]:
     return [f"{p.from_code}_{p.to_code}" for p in pkg.get_installed_packages()]
 
 
+def available_packages(*, refresh: bool = False) -> list[dict[str, str]]:
+    import argostranslate.package as pkg
+
+    if refresh:
+        _progress("Updating Argos package index…")
+        pkg.update_package_index()
+    pkgs = list(pkg.get_available_packages())
+    if not pkgs and not refresh:
+        _progress("Argos package index empty; updating…")
+        pkg.update_package_index()
+        pkgs = list(pkg.get_available_packages())
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for p in pkgs:
+        code = f"{p.from_code}_{p.to_code}"
+        if code in seen:
+            continue
+        seen.add(code)
+        out.append({"id": code, "label": f"{p.from_name} → {p.to_name}"})
+    for code in installed_packages():
+        if code in seen:
+            continue
+        seen.add(code)
+        a, _, b = code.partition("_")
+        out.append({"id": code, "label": f"{a} → {b}"})
+    out.sort(key=lambda x: x["id"])
+    return out
+
+
 def _progress(msg: str) -> None:
     sys.stderr.write(str(msg).rstrip() + "\n")
     sys.stderr.flush()
@@ -376,6 +405,9 @@ def handle(msg: dict) -> dict:
             return {"ok": True, "installed": True, "packages": installed_packages()}
         except Exception as e:
             return {"ok": True, "installed": False, "packages": [], "error": str(e)}
+    if op == "available_packages":
+        refresh = bool(msg.get("refresh"))
+        return {"ok": True, "models": available_packages(refresh=refresh)}
     if op == "install_packages":
         pairs = msg.get("pairs") or []
         if not isinstance(pairs, list):

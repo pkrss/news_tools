@@ -1134,7 +1134,12 @@
       renderLangPacks(data);
     }
 
-    const COMMON_PACK_IDS = ["en_zh", "zh_en", "en_zt", "zt_en"];
+    const COMMON_PACK_IDS = [
+      "en_zh", "zh_en", "en_zt", "zt_en",
+      "en_ja", "ja_en", "en_ko", "ko_en",
+      "en_es", "es_en", "en_fr", "fr_en",
+      "en_de", "de_en", "en_ru", "ru_en",
+    ];
     let installedPackIds = new Set();
 
     function packDiff() {
