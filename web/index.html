@@ -565,7 +565,7 @@
         </label>
         <button type="button" id="speakBtn">Speak locally</button>
         <button type="button" class="secondary" id="audioBtn">Play network audio</button>
-        <button type="button" class="secondary" id="stopBtn">Stop</button>
+        <button type="button" class="secondary" id="stopBtn" disabled>Stop</button>
       </div>
       <audio id="ttsAudio" controls style="width:100%; margin-top:0.85rem; display:none"></audio>
       <p class="hint" style="margin-top:1rem">News custom speak URL / Local helper provider:</p>
@@ -980,10 +980,33 @@
       });
     }
 
+    let speakPoll = null;
+
+    function setStopEnabled(on) {
+      $("stopBtn").disabled = !on;
+      if (!on && speakPoll) {
+        clearInterval(speakPoll);
+        speakPoll = null;
+      }
+    }
+
+    function watchLocalSpeak() {
+      setStopEnabled(true);
+      if (speakPoll) clearInterval(speakPoll);
+      speakPoll = setInterval(async () => {
+        try {
+          const r = await fetch("/tts/status");
+          const j = await r.json();
+          if (!j.playing) setStopEnabled(false);
+        } catch (_) { /* ignore */ }
+      }, 400);
+    }
+
     async function stopPlayback() {
       const audio = $("ttsAudio");
       audio.pause();
       audio.loop = false;
+      setStopEnabled(false);
       try {
         await fetch("/tts/stop", { method: "POST" });
         log("TTS stopped");
@@ -1045,8 +1068,11 @@
           body: JSON.stringify(body),
         });
         const j = await r.json();
+        if (r.ok) watchLocalSpeak();
+        else setStopEnabled(false);
         log(`TTS speak ${j.status || r.status}${body.loop ? " (loop)" : ""}`);
       } catch (e) {
+        setStopEnabled(false);
         log("TTS speak failed: " + e.message);
       }
     });
@@ -1057,6 +1083,7 @@
       $("audioBtn").disabled = true;
       try {
         await fetch("/tts/stop", { method: "POST" }).catch(() => {});
+        setStopEnabled(false);
         const r = await fetch("/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1073,12 +1100,18 @@
         audio.loop = !!body.loop;
         audio.style.display = "block";
         await audio.play();
+        setStopEnabled(true);
         log(`Audio OK · ${r.headers.get("X-TTS-Engine") || "?"} · ${r.headers.get("X-TTS-Voice") || ""} · ${blob.size} bytes${body.loop ? " (loop)" : ""}`);
       } catch (e) {
+        setStopEnabled(false);
         log("Network audio failed: " + e.message);
       } finally {
         $("audioBtn").disabled = false;
       }
+    });
+
+    $("ttsAudio").addEventListener("ended", () => {
+      if (!$("ttsAudio").loop) setStopEnabled(false);
     });
 
     $("stopBtn").addEventListener("click", () => { stopPlayback(); });

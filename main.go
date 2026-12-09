@@ -203,6 +203,7 @@ func main() {
 	mux.HandleFunc("/rss", withCORS(handleRSS))
 	mux.HandleFunc("/tts", withCORS(handleTTSAudio))
 	mux.HandleFunc("/tts/speak", withCORS(handleSpeak))
+	mux.HandleFunc("/tts/status", withCORS(handleSpeakStatus))
 	mux.HandleFunc("/tts/stop", withCORS(handleSpeakStop))
 	mux.HandleFunc("/tts/voices", withCORS(handleTTSVoices))
 	mux.HandleFunc("/tts/engines", withCORS(handleTTSEngines))

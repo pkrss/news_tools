@@ -48,6 +48,7 @@ type ttsEngineInfo struct {
 var (
 	speakMu      sync.Mutex
 	speakCmd     *exec.Cmd
+	speakBusy    bool
 	speakLooping bool
 	speakGen     uint64
 )
@@ -704,6 +705,7 @@ func buildSpeakCmd(text, lang, voice string, rate float64) (*exec.Cmd, error) {
 
 func stopSpeakLocked() {
 	speakLooping = false
+	speakBusy = false
 	if speakCmd != nil && speakCmd.Process != nil {
 		_ = speakCmd.Process.Kill()
 	}
@@ -844,6 +846,7 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 	gen := speakGen
 	stopSpeakLocked()
 	speakLooping = req.Loop
+	speakBusy = true
 	speakMu.Unlock()
 
 	msg := "speak queued"
@@ -852,6 +855,13 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 	}
 	appLogs.Emit("info", "tts", msg+" · "+ttsPreview(req.Text))
 	go func() {
+		defer func() {
+			speakMu.Lock()
+			if gen == speakGen {
+				speakBusy = false
+			}
+			speakMu.Unlock()
+		}()
 		for {
 			if err := runSpeakOnce(req.Text, req.Lang, req.Voice, req.Rate, gen); err != nil {
 				if err.Error() != "stopped" {
@@ -869,6 +879,13 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": "queued", "loop": req.Loop})
+}
+
+func handleSpeakStatus(w http.ResponseWriter, r *http.Request) {
+	speakMu.Lock()
+	playing := speakBusy
+	speakMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"playing": playing})
 }
 
 func handleSpeakStop(w http.ResponseWriter, r *http.Request) {
