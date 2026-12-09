@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -188,11 +187,16 @@ func (w *argosWorker) ensureLocked() error {
 		_ = stdin.Close()
 		return err
 	}
-	cmd.Stderr = os.Stderr
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		_ = stdin.Close()
+		return err
+	}
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
 		return err
 	}
+	go streamLinesToLogs(stderr, "info", "translate")
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	w.cmd = cmd
@@ -320,6 +324,73 @@ func listTranslateEngines() []translateEngineInfo {
 	}}
 }
 
+func streamLinesToLogs(r io.Reader, level, category string) {
+	br := bufio.NewReader(r)
+	var buf strings.Builder
+	flush := func() {
+		msg := strings.TrimSpace(strings.ReplaceAll(buf.String(), "\x1b", ""))
+		buf.Reset()
+		if msg == "" {
+			return
+		}
+		if len(msg) > 500 {
+			msg = msg[:500] + "…"
+		}
+		appLogs.Emit(level, category, msg)
+	}
+	for {
+		b, err := br.ReadByte()
+		if err != nil {
+			flush()
+			return
+		}
+		if b == '\n' || b == '\r' {
+			flush()
+			continue
+		}
+		if b == 0x1b { // strip ANSI CSI sequences from pip progress
+			for {
+				nb, e2 := br.ReadByte()
+				if e2 != nil || (nb >= 'A' && nb <= 'Z') || (nb >= 'a' && nb <= 'z') {
+					break
+				}
+			}
+			continue
+		}
+		buf.WriteByte(b)
+		if buf.Len() > 2000 {
+			flush()
+		}
+	}
+}
+
+func runLoggedCmd(cmd *exec.Cmd, category string) error {
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		streamLinesToLogs(stdout, "info", category)
+	}()
+	go func() {
+		defer wg.Done()
+		streamLinesToLogs(stderr, "info", category)
+	}()
+	err = cmd.Wait()
+	wg.Wait()
+	return err
+}
+
 func runArgosVenvSetup() error {
 	sysPy := systemPython()
 	if sysPy == "" {
@@ -332,24 +403,22 @@ func runArgosVenvSetup() error {
 	if argosPythonPath() == "" {
 		appLogs.Emit("info", "translate", "Creating Argos venv at "+venv)
 		cmd := exec.Command(sysPy, "-m", "venv", venv)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("venv: %w (%s)", err, strings.TrimSpace(stderr.String()))
+		if err := runLoggedCmd(cmd, "translate"); err != nil {
+			return fmt.Errorf("venv: %w", err)
 		}
+		appLogs.Emit("info", "translate", "Venv created")
 	}
 	py := argosPythonPath()
 	if py == "" {
 		return fmt.Errorf("venv python missing")
 	}
-	appLogs.Emit("info", "translate", "Installing argostranslate into venv")
+	appLogs.Emit("info", "translate", "pip install -U pip argostranslate (may take several minutes)…")
 	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pip", "argostranslate")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	cmd.Stdout = io.Discard
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("pip: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	cmd.Env = append(os.Environ(), "PIP_DISABLE_PIP_VERSION_CHECK=1", "PYTHONUNBUFFERED=1")
+	if err := runLoggedCmd(cmd, "translate"); err != nil {
+		return fmt.Errorf("pip: %w", err)
 	}
+	appLogs.Emit("info", "translate", "Argos engine install finished")
 	appArgos.mu.Lock()
 	appArgos.closeLocked()
 	appArgos.mu.Unlock()

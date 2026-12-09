@@ -998,6 +998,32 @@
       trOut.textContent += `[${ts}] ${msg}\n`;
       trOut.scrollTop = trOut.scrollHeight;
     }
+    function showTranslateLogs() {
+      const tab = document.querySelector('.tabs [data-tab="logs"]');
+      if (tab) tab.click();
+      const filter = $("logFilters") && $("logFilters").querySelector('[data-filter="translate"]');
+      if (filter) filter.click();
+      logPaused = false;
+      if ($("pauseLiveLog")) $("pauseLiveLog").textContent = "Pause";
+    }
+    function withInstallProgress(btn, idleLabel, startMsg, work) {
+      btn.disabled = true;
+      const t0 = Date.now();
+      const tick = setInterval(() => {
+        const s = Math.round((Date.now() - t0) / 1000);
+        btn.textContent = `Installing… ${s}s · Logs`;
+      }, 1000);
+      btn.textContent = "Installing… 0s · Logs";
+      trLog(startMsg);
+      showTranslateLogs();
+      return Promise.resolve()
+        .then(work)
+        .finally(() => {
+          clearInterval(tick);
+          btn.disabled = false;
+          btn.textContent = idleLabel;
+        });
+    }
 
     function renderTranslateEngines(data) {
       const list = $("trEngineList");
@@ -1066,23 +1092,20 @@
 
     async function installTrPair(id, btn) {
       if (!id) return;
-      btn.disabled = true;
-      btn.textContent = "Installing…";
-      trLog(`Installing pack ${id}…`);
       try {
-        const r = await fetch("/translate/install", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "packages", pairs: [id] }),
+        await withInstallProgress(btn, "Install", `Installing pack ${id}… (live output in Logs)`, async () => {
+          const r = await fetch("/translate/install", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "packages", pairs: [id] }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error || r.status);
+          trLog(`Pack ready: ${id}`);
+          await loadTranslateEngines();
         });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || r.status);
-        trLog(`Pack ready: ${id}`);
-        await loadTranslateEngines();
       } catch (e) {
         trLog("Pack install failed: " + e.message);
-        btn.disabled = false;
-        btn.textContent = "Install";
       }
     }
 
@@ -1097,46 +1120,48 @@
     });
     $("installArgosBtn").addEventListener("click", async () => {
       const btn = $("installArgosBtn");
-      btn.disabled = true;
-      btn.textContent = "Installing…";
-      trLog("Installing Argos venv + package (may take several minutes)…");
       try {
-        const r = await fetch("/translate/install", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "engine" }),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || r.status);
-        trLog("Argos engine installed");
-        await loadTranslateEngines();
+        await withInstallProgress(
+          btn,
+          "Install Argos engine",
+          "Installing Argos venv + package — watch Logs (Translate filter) for pip output…",
+          async () => {
+            const r = await fetch("/translate/install", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "engine" }),
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(j.error || r.status);
+            trLog("Argos engine installed");
+            await loadTranslateEngines();
+          }
+        );
       } catch (e) {
         trLog("Engine install failed: " + e.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Install Argos engine";
       }
     });
     $("installCommonPairs").addEventListener("click", async () => {
       const btn = $("installCommonPairs");
-      btn.disabled = true;
-      btn.textContent = "Installing…";
-      trLog("Installing common language packs…");
       try {
-        const r = await fetch("/translate/install", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "packages", pairs: [] }),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || r.status);
-        trLog("Common packs installed");
-        await loadTranslateEngines();
+        await withInstallProgress(
+          btn,
+          "Install common packs",
+          "Installing common language packs — watch Logs for progress…",
+          async () => {
+            const r = await fetch("/translate/install", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "packages", pairs: [] }),
+            });
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(j.error || r.status);
+            trLog("Common packs installed");
+            await loadTranslateEngines();
+          }
+        );
       } catch (e) {
         trLog("Common packs failed: " + e.message);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Install common packs";
       }
     });
     $("translateBtn").addEventListener("click", async () => {

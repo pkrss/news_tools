@@ -317,22 +317,33 @@ def installed_packages() -> list[str]:
     return [f"{p.from_code}_{p.to_code}" for p in pkg.get_installed_packages()]
 
 
+def _progress(msg: str) -> None:
+    sys.stderr.write(str(msg).rstrip() + "\n")
+    sys.stderr.flush()
+
+
 def install_packages(pairs: list[str]) -> str:
     import argostranslate.package as pkg
 
     want = {str(p).strip() for p in pairs if str(p).strip()}
     if not want:
         return "no pairs requested"
+    _progress(f"Updating Argos package index ({len(want)} pair(s) requested)…")
     pkg.update_package_index()
     available = pkg.get_available_packages()
     installed = set(installed_packages())
     count = 0
-    for p in available:
+    pending = [p for p in available if f"{p.from_code}_{p.to_code}" in want and f"{p.from_code}_{p.to_code}" not in installed]
+    if not pending:
+        _progress("All requested packs already installed")
+    for i, p in enumerate(pending, 1):
         code = f"{p.from_code}_{p.to_code}"
-        if code in want and code not in installed:
-            pkg.install_from_path(p.download())
-            installed.add(code)
-            count += 1
+        _progress(f"Downloading pack {i}/{len(pending)}: {code}")
+        path = p.download()
+        _progress(f"Installing pack {i}/{len(pending)}: {code}")
+        pkg.install_from_path(path)
+        installed.add(code)
+        count += 1
     _model_cache.clear()
     return f"installed {count} package(s); have {len(installed)}"
 
