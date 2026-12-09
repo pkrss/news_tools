@@ -528,6 +528,38 @@
       align-items: stretch;
     }
     .url-box input { flex: 1; }
+
+    .demo-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: stretch;
+      margin-top: 1.25rem;
+    }
+    .demo-toolbar input { flex: 1; min-width: 12rem; }
+    .demo-frame-wrap {
+      margin-top: 0.85rem;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0a0e13;
+      height: min(70vh, 720px);
+      min-height: 320px;
+    }
+    .demo-frame-wrap iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #fff;
+    }
+    .demo-frame-wrap:fullscreen,
+    .demo-frame-wrap:-webkit-full-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 0;
+      border: 0;
+    }
   </style>
 </head>
 <body>
@@ -547,6 +579,7 @@
       <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
       <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="network">Network</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="demo">DEMO</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
     </nav>
 
@@ -822,6 +855,17 @@
     </details>
     </div>
 
+    <div class="panel" id="panel-demo" role="tabpanel">
+      <div class="demo-toolbar">
+        <button type="button" class="secondary" id="demoFullscreen">Fullscreen</button>
+        <input type="text" id="demoUrl" spellcheck="false" value="https://news.pkrss.com/v2/" />
+        <button type="button" id="demoOk">OK</button>
+      </div>
+      <div class="demo-frame-wrap" id="demoFrameWrap">
+        <iframe id="demoFrame" title="DEMO" src="https://news.pkrss.com/v2/" allowfullscreen></iframe>
+      </div>
+    </div>
+
     <div class="panel" id="panel-logs" role="tabpanel">
       <section style="margin-top:1.25rem">
         <h2>Live logs</h2>
@@ -904,7 +948,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #rssUrl, #proxyURL, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, [data-i18n-skip]"
       );
     }
 
@@ -1523,8 +1567,35 @@
         document.querySelectorAll(".panel").forEach((p) => {
           p.classList.toggle("active", p.id === "panel-" + tab);
         });
-        wrap.classList.toggle("wide", tab === "logs");
+        wrap.classList.toggle("wide", tab === "logs" || tab === "demo");
       });
+    });
+
+    // —— DEMO ——
+    function loadDemoUrl() {
+      let url = ($("demoUrl").value || "").trim();
+      if (!url) url = "https://news.pkrss.com/v2/";
+      if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+      $("demoUrl").value = url;
+      $("demoFrame").src = url;
+    }
+    $("demoOk").addEventListener("click", loadDemoUrl);
+    $("demoUrl").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") loadDemoUrl();
+    });
+    $("demoFullscreen").addEventListener("click", async () => {
+      const wrapEl = $("demoFrameWrap");
+      try {
+        if (document.fullscreenElement === wrapEl || document.webkitFullscreenElement === wrapEl) {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+          return;
+        }
+        if (wrapEl.requestFullscreen) await wrapEl.requestFullscreen();
+        else if (wrapEl.webkitRequestFullscreen) wrapEl.webkitRequestFullscreen();
+      } catch (e) {
+        log("Fullscreen failed: " + e.message);
+      }
     });
 
     // —— Live logs (WebSocket) ——
