@@ -902,12 +902,18 @@
 
     let allVoices = [];
 
+    // espeak-ng uses BCP47 (cmn) while UI / Piper use zh-CN
+    const langAliases = { zh: ["zh", "cmn"], cmn: ["zh", "cmn"] };
+
     function voiceMatchesLang(v, lang) {
       if (!lang || lang === "auto") return true;
       const want = String(lang).toLowerCase().replace(/_/g, "-");
       const base = want.split("-")[0];
+      const bases = new Set(langAliases[base] || [base]);
       const vl = String(v.lang || "").toLowerCase().replace(/_/g, "-");
-      return vl === want || vl.startsWith(want) || vl === base || vl.startsWith(base + "-");
+      const vBase = vl.split("-")[0];
+      if (bases.has(vBase)) return true;
+      return vl === want || vl.startsWith(want + "-");
     }
 
     function refreshVoiceSelect() {
