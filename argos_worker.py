@@ -348,6 +348,25 @@ def install_packages(pairs: list[str]) -> str:
     return f"installed {count} package(s); have {len(installed)}"
 
 
+def uninstall_packages(pairs: list[str]) -> str:
+    import argostranslate.package as pkg
+
+    want = {str(p).strip() for p in pairs if str(p).strip()}
+    if not want:
+        return "no pairs to remove"
+    installed_pkgs = pkg.get_installed_packages()
+    count = 0
+    for p in installed_pkgs:
+        code = f"{p.from_code}_{p.to_code}"
+        if code not in want:
+            continue
+        _progress(f"Removing pack: {code}")
+        pkg.uninstall(p)
+        count += 1
+    _model_cache.clear()
+    return f"removed {count} package(s); have {len(installed_packages())}"
+
+
 def handle(msg: dict) -> dict:
     op = str(msg.get("op") or "translate")
     if op == "status":
@@ -362,6 +381,12 @@ def handle(msg: dict) -> dict:
         if not isinstance(pairs, list):
             raise ValueError("pairs must be a list")
         message = install_packages([str(x) for x in pairs])
+        return {"ok": True, "message": message, "packages": installed_packages()}
+    if op == "uninstall_packages":
+        pairs = msg.get("pairs") or []
+        if not isinstance(pairs, list):
+            raise ValueError("pairs must be a list")
+        message = uninstall_packages([str(x) for x in pairs])
         return {"ok": True, "message": message, "packages": installed_packages()}
     if op == "batch":
         items = msg.get("items") or []

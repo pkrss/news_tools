@@ -408,6 +408,43 @@
     }
     .model-row:last-child { border-bottom: 0; }
     .model-meta { color: var(--muted); font-size: 0.78rem; }
+
+    .pack-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
+      gap: 0.45rem 0.75rem;
+    }
+    .pack-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+      padding: 0.45rem 0.55rem;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--bg0);
+      cursor: pointer;
+      font-size: 0.84rem;
+      line-height: 1.35;
+      user-select: none;
+    }
+    .pack-item:hover { border-color: var(--muted); }
+    .pack-item input {
+      margin: 0.15rem 0 0;
+      flex-shrink: 0;
+      accent-color: var(--accent);
+    }
+    .pack-item .pack-label { min-width: 0; }
+    .pack-item .pack-id {
+      display: block;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-family: "JetBrains Mono", monospace;
+    }
+    #langPacksSection.is-disabled {
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    #packChangeHint:empty { display: none; }
     .url-box {
       display: flex;
       gap: 0.5rem;
@@ -554,12 +591,16 @@
       <p class="hint" style="margin-top:0.75rem">Venv path: <code id="argosVenv">~/.local/share/pkrss-helper/argos-venv</code></p>
     </section>
 
-    <section>
+    <section id="langPacksSection">
       <h2>Language packs</h2>
-      <p class="hint">Install pairs into the Argos venv. Start with English ↔ Chinese.</p>
-      <div id="trPackageList"></div>
+      <p class="hint">Select translation pairs for the Argos venv. Confirm installs new checks and removes unchecked packs.</p>
+      <div class="pack-grid" id="trPackageList"></div>
+      <p class="hint" id="packChangeHint" style="margin:0.75rem 0 0"></p>
       <div class="actions" style="margin-top:0.75rem">
-        <button type="button" class="secondary" id="installCommonPairs">Install common packs</button>
+        <button type="button" class="secondary" id="packCommonBtn">Common</button>
+        <button type="button" class="secondary" id="packSelectAllBtn">Select all</button>
+        <button type="button" class="secondary" id="packClearBtn">Deselect all</button>
+        <button type="button" id="packConfirmBtn" disabled>Confirm</button>
       </div>
     </section>
     </div>
@@ -1090,51 +1131,76 @@
       if (data.venv) $("argosVenv").textContent = data.venv;
       if (data.newsUrl) $("newsTranslateUrl").value = data.newsUrl;
       syncArgosEngineBtn(data);
+      renderLangPacks(data);
+    }
 
-      const installed = new Set();
-      (data.engines || []).forEach((e) => (e.packages || []).forEach((p) => installed.add(p)));
+    const COMMON_PACK_IDS = ["en_zh", "zh_en", "en_zt", "zt_en"];
+    let installedPackIds = new Set();
+
+    function packDiff() {
+      const selected = new Set();
+      document.querySelectorAll('#trPackageList input[type="checkbox"]').forEach((cb) => {
+        if (cb.checked) selected.add(cb.value);
+      });
+      const add = [...selected].filter((id) => !installedPackIds.has(id));
+      const remove = [...installedPackIds].filter((id) => !selected.has(id));
+      return { add, remove };
+    }
+
+    function syncPackConfirmState() {
+      const hint = $("packChangeHint");
+      const btn = $("packConfirmBtn");
+      if (!hint || !btn) return;
+      const { add, remove } = packDiff();
+      const parts = [];
+      if (add.length) parts.push(`add ${add.length}`);
+      if (remove.length) parts.push(`remove ${remove.length}`);
+      hint.textContent = parts.length ? `Pending: ${parts.join(", ")} language pack(s).` : "";
+      btn.disabled = !add.length && !remove.length;
+    }
+
+    function setPackChecks(predicate) {
+      document.querySelectorAll('#trPackageList input[type="checkbox"]').forEach((cb) => {
+        cb.checked = !!predicate(cb.value);
+      });
+      syncPackConfirmState();
+    }
+
+    function renderLangPacks(data) {
+      const section = $("langPacksSection");
+      const eng = (data.engines || []).find((e) => e.id === "argos") || {};
+      const argosOk = !!eng.installed;
+      if (section) section.classList.toggle("is-disabled", !argosOk);
+
+      installedPackIds = new Set();
+      (data.engines || []).forEach((e) => (e.packages || []).forEach((p) => installedPackIds.add(p)));
+
       const models = $("trPackageList");
       models.innerHTML = "";
       (data.models || []).forEach((m) => {
-        const row = document.createElement("div");
-        row.className = "model-row";
-        const ready = installed.has(m.id);
-        row.innerHTML = `
-          <div>
-            <div>${escapeHtml(m.label)}</div>
-            <div class="model-meta">${escapeHtml(m.id)}${ready ? " · ready" : ""}</div>
-          </div>
-          <button type="button" class="secondary" data-tr-pair="${escapeAttr(m.id)}" ${ready ? "disabled" : ""}>${ready ? "Installed" : "Install"}</button>`;
-        models.appendChild(row);
+        const ready = installedPackIds.has(m.id);
+        const label = document.createElement("label");
+        label.className = "pack-item";
+        label.innerHTML = `
+          <input type="checkbox" value="${escapeAttr(m.id)}" ${ready ? "checked" : ""} ${argosOk ? "" : "disabled"} />
+          <span class="pack-label">${escapeHtml(m.label)}<span class="pack-id">${escapeHtml(m.id)}</span></span>`;
+        models.appendChild(label);
       });
-      models.querySelectorAll("[data-tr-pair]").forEach((btn) => {
-        btn.addEventListener("click", () => installTrPair(btn.getAttribute("data-tr-pair"), btn));
+      models.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener("change", syncPackConfirmState);
       });
+      syncPackConfirmState();
+      if (!argosOk) {
+        const hint = $("packChangeHint");
+        if (hint) hint.textContent = "Install the Argos engine first.";
+        if ($("packConfirmBtn")) $("packConfirmBtn").disabled = true;
+      }
     }
 
     async function loadTranslateEngines() {
       const r = await fetch("/translate/engines");
       const j = await r.json();
       renderTranslateEngines(j);
-    }
-
-    async function installTrPair(id, btn) {
-      if (!id) return;
-      try {
-        await withInstallProgress(btn, "Install", `Installing pack ${id}… (live output in Logs)`, async () => {
-          const r = await fetch("/translate/install", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "packages", pairs: [id] }),
-          });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(j.error || r.status);
-          trLog(`Pack ready: ${id}`);
-          await loadTranslateEngines();
-        });
-      } catch (e) {
-        trLog("Pack install failed: " + e.message);
-      }
     }
 
     $("refreshTrEngines").addEventListener("click", () => {
@@ -1195,28 +1261,41 @@
       }
       await loadTranslateEngines().catch(() => {});
     });
-    $("installCommonPairs").addEventListener("click", async () => {
-      const btn = $("installCommonPairs");
+    $("packCommonBtn").addEventListener("click", () => {
+      const common = new Set(COMMON_PACK_IDS);
+      setPackChecks((id) => common.has(id));
+    });
+    $("packSelectAllBtn").addEventListener("click", () => setPackChecks(() => true));
+    $("packClearBtn").addEventListener("click", () => setPackChecks(() => false));
+    $("packConfirmBtn").addEventListener("click", async () => {
+      const btn = $("packConfirmBtn");
+      const { add, remove } = packDiff();
+      if (!add.length && !remove.length) return;
+      const parts = [];
+      if (add.length) parts.push(`add ${add.length}`);
+      if (remove.length) parts.push(`remove ${remove.length}`);
       try {
         await withInstallProgress(
           btn,
-          "Install common packs",
-          "Installing common language packs — watch Logs for progress…",
+          "Confirm",
+          `Updating language packs (${parts.join(", ")}) — watch Logs for progress…`,
           async () => {
             const r = await fetch("/translate/install", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "packages", pairs: [] }),
+              body: JSON.stringify({ action: "packages", pairs: add, remove }),
             });
             const j = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(j.error || r.status);
-            trLog("Common packs installed");
+            trLog(`Packs updated (${parts.join(", ")})`);
             await loadTranslateEngines();
-          }
+          },
+          "Updating"
         );
       } catch (e) {
-        trLog("Common packs failed: " + e.message);
+        trLog("Pack update failed: " + e.message);
       }
+      syncPackConfirmState();
     });
     $("translateBtn").addEventListener("click", async () => {
       const q = $("trText").value.trim();

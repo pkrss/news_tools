@@ -506,6 +506,26 @@ func installArgosPairs(pairs []string) error {
 	return nil
 }
 
+func uninstallArgosPairs(pairs []string) error {
+	if len(pairs) == 0 {
+		return nil
+	}
+	if !argosInstalled() {
+		return fmt.Errorf("argos engine not installed")
+	}
+	out, err := appArgos.call(map[string]any{
+		"op":    "uninstall_packages",
+		"pairs": pairs,
+	})
+	if err != nil {
+		return err
+	}
+	if msg, _ := out["message"].(string); msg != "" {
+		appLogs.Emit("info", "translate", msg)
+	}
+	return nil
+}
+
 func doTranslate(q, source, target string, split bool) (map[string]any, error) {
 	q = clipTranslateText(q)
 	tgt := normalizeTranslateLang(target)
@@ -685,6 +705,7 @@ func handleTranslateInstall(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Action string   `json:"action"` // engine | packages | delete
 		Pairs  []string `json:"pairs"`
+		Remove []string `json:"remove"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	action := body.Action
@@ -706,10 +727,19 @@ func handleTranslateInstall(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "engines": listTranslateEngines()})
 	case "packages":
-		if err := installArgosPairs(body.Pairs); err != nil {
-			appLogs.Emit("error", "translate", "install packages failed: "+err.Error())
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-			return
+		if len(body.Remove) > 0 {
+			if err := uninstallArgosPairs(body.Remove); err != nil {
+				appLogs.Emit("error", "translate", "remove packages failed: "+err.Error())
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+				return
+			}
+		}
+		if len(body.Pairs) > 0 || len(body.Remove) == 0 {
+			if err := installArgosPairs(body.Pairs); err != nil {
+				appLogs.Emit("error", "translate", "install packages failed: "+err.Error())
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":       true,
