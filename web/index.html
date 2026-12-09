@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PKRSS Local Helper</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg0: #0f1419;
+      --bg1: #1a222d;
+      --bg2: #243040;
+      --ink: #e8eef4;
+      --muted: #8b9aab;
+      --line: #2e3c4d;
+      --accent: #3d9cf0;
+      --accent-dim: #2a6fad;
+      --ok: #3ecf8e;
+      --warn: #e6a817;
+      --bad: #e85d5d;
+      --focus: #5eb0f7;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: "DM Sans", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #1c3a5c 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #163028 0%, transparent 50%),
+        linear-gradient(165deg, var(--bg0), #121820 60%, #0c1016);
+      line-height: 1.5;
+    }
+
+    .wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: clamp(1.6rem, 4vw, 2rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    header p {
+      margin: 0.4rem 0 0;
+      color: var(--muted);
+      max-width: 36rem;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-top: 1.25rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .dot {
+      width: 0.55rem;
+      height: 0.55rem;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--muted) 25%, transparent);
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+    .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 25%, transparent); }
+
+    section {
+      margin-top: 1.75rem;
+      padding: 1.25rem 1.35rem;
+      background: color-mix(in srgb, var(--bg1) 88%, transparent);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      backdrop-filter: blur(8px);
+    }
+    section h2 {
+      margin: 0 0 0.35rem;
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+    section .hint {
+      margin: 0 0 1rem;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .row label {
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .row .desc {
+      display: block;
+      margin-top: 0.2rem;
+      color: var(--muted);
+      font-size: 0.82rem;
+      font-weight: 400;
+    }
+
+    .switch {
+      position: relative;
+      width: 48px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .switch span {
+      position: absolute;
+      inset: 0;
+      cursor: pointer;
+      background: var(--bg2);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      transition: 0.2s ease;
+    }
+    .switch span::before {
+      content: "";
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      left: 3px;
+      top: 3px;
+      background: var(--ink);
+      border-radius: 50%;
+      transition: 0.2s ease;
+    }
+    .switch input:checked + span {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+    }
+    .switch input:checked + span::before {
+      transform: translateX(20px);
+      background: #fff;
+    }
+    .switch input:focus-visible + span {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    .challenge {
+      display: none;
+      margin-top: 1rem;
+      padding: 0.85rem 1rem;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--warn) 12%, var(--bg2));
+      border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+      font-size: 0.88rem;
+    }
+    .challenge.show { display: block; }
+    .challenge strong { color: var(--warn); }
+    .challenge code {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.78rem;
+      word-break: break-all;
+      color: var(--ink);
+    }
+
+    .field {
+      display: grid;
+      gap: 0.45rem;
+      margin-bottom: 0.85rem;
+    }
+    .field label {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: 0.65rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--bg0);
+      color: var(--ink);
+      font: inherit;
+    }
+    input[type="text"]:focus, textarea:focus {
+      outline: 2px solid var(--focus);
+      outline-offset: 1px;
+      border-color: var(--accent);
+    }
+    textarea { min-height: 4.5rem; resize: vertical; }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+    button {
+      appearance: none;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #061018;
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.9rem;
+      padding: 0.55rem 1rem;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    button:hover { background: var(--focus); }
+    button:active { transform: translateY(1px); }
+    button.secondary {
+      background: transparent;
+      color: var(--ink);
+      border-color: var(--line);
+    }
+    button.secondary:hover {
+      background: var(--bg2);
+      border-color: var(--muted);
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    pre.log {
+      margin: 0.85rem 0 0;
+      padding: 0.75rem 0.85rem;
+      max-height: 220px;
+      overflow: auto;
+      border-radius: 8px;
+      background: var(--bg0);
+      border: 1px solid var(--line);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.75rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>PKRSS Local Helper</h1>
+      <p>Control panel for the local CORS proxy and system TTS used by news.pkrss.com.</p>
+      <div class="status-row">
+        <span class="dot" id="healthDot"></span>
+        <span id="healthText">Checking service…</span>
+      </div>
+    </header>
+
+    <section>
+      <h2>Human interaction</h2>
+      <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
+      <div class="row">
+        <div>
+          <label for="humanInteract">Allow human verification</label>
+          <span class="desc">Default on. Disable to fail fast on Cloudflare challenges.</span>
+        </div>
+        <label class="switch" title="Toggle human verification">
+          <input type="checkbox" id="humanInteract" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="challenge" id="challengeBox">
+        <strong>Verification in progress</strong>
+        <div>Complete the Cloudflare check in the opened browser window.</div>
+        <div style="margin-top:0.4rem"><code id="challengeUrl"></code></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>RSS proxy</h2>
+      <p class="hint">Fetch a remote feed through this helper (same as <code>/rss?url=</code>).</p>
+      <div class="field">
+        <label for="rssUrl">Feed URL</label>
+        <input type="text" id="rssUrl" placeholder="https://example.com/feed.xml" spellcheck="false" />
+      </div>
+      <div class="actions">
+        <button type="button" id="fetchRss">Fetch</button>
+        <button type="button" class="secondary" id="clearLog">Clear log</button>
+      </div>
+      <pre class="log" id="log"></pre>
+    </section>
+
+    <section>
+      <h2>Text to speech</h2>
+      <p class="hint">Queue speech via the system TTS engine.</p>
+      <div class="field">
+        <label for="ttsText">Text</label>
+        <textarea id="ttsText" placeholder="Hello from PKRSS local helper"></textarea>
+      </div>
+      <div class="actions">
+        <button type="button" id="speakBtn">Speak</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const logEl = $("log");
+
+    function log(msg) {
+      const ts = new Date().toLocaleTimeString();
+      logEl.textContent += `[${ts}] ${msg}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    async function refreshHealth() {
+      try {
+        const r = await fetch("/health");
+        const j = await r.json();
+        $("healthDot").className = "dot ok";
+        $("healthText").textContent = `Online · ${j.service || "ok"}`;
+      } catch {
+        $("healthDot").className = "dot bad";
+        $("healthText").textContent = "Offline — is the helper running?";
+      }
+    }
+
+    async function loadSettings() {
+      const r = await fetch("/api/settings");
+      const s = await r.json();
+      $("humanInteract").checked = !!s.humanInteract;
+    }
+
+    async function saveSettings() {
+      const humanInteract = $("humanInteract").checked;
+      const r = await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ humanInteract }),
+      });
+      const s = await r.json();
+      log(`Settings saved: humanInteract=${s.humanInteract}`);
+    }
+
+    let lastChallengeActive = false;
+    async function pollStatus() {
+      try {
+        const r = await fetch("/api/status");
+        const j = await r.json();
+        const ch = j.challenge || {};
+        const box = $("challengeBox");
+        if (ch.active) {
+          box.classList.add("show");
+          $("challengeUrl").textContent = ch.url || "";
+        } else {
+          box.classList.remove("show");
+          if (lastChallengeActive && ch.error) {
+            log(`Challenge ended with error: ${ch.error}`);
+          }
+        }
+        lastChallengeActive = !!ch.active;
+        if (j.settings && typeof j.settings.humanInteract === "boolean") {
+          $("humanInteract").checked = j.settings.humanInteract;
+        }
+      } catch { /* ignore */ }
+    }
+
+    $("humanInteract").addEventListener("change", saveSettings);
+    $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
+
+    $("fetchRss").addEventListener("click", async () => {
+      const url = $("rssUrl").value.trim();
+      if (!url) { log("Enter a feed URL"); return; }
+      $("fetchRss").disabled = true;
+      log(`Fetching ${url} …`);
+      try {
+        const r = await fetch("/rss?url=" + encodeURIComponent(url));
+        const ct = r.headers.get("content-type") || "";
+        const text = await r.text();
+        if (ct.includes("application/json")) {
+          try {
+            const j = JSON.parse(text);
+            log(`HTTP ${r.status}: ${j.message || j.error || text.slice(0, 200)}`);
+          } catch {
+            log(`HTTP ${r.status}: ${text.slice(0, 300)}`);
+          }
+        } else {
+          log(`HTTP ${r.status} (${ct}) · ${text.length} bytes`);
+          log(text.slice(0, 500) + (text.length > 500 ? "…" : ""));
+        }
+      } catch (e) {
+        log("Fetch failed: " + e.message);
+      } finally {
+        $("fetchRss").disabled = false;
+      }
+    });
+
+    $("speakBtn").addEventListener("click", async () => {
+      const text = $("ttsText").value.trim();
+      if (!text) { log("Enter text to speak"); return; }
+      try {
+        const r = await fetch("/tts/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, rate: 1 }),
+        });
+        const j = await r.json();
+        log(`TTS ${j.status || r.status}`);
+      } catch (e) {
+        log("TTS failed: " + e.message);
+      }
+    });
+
+    refreshHealth();
+    loadSettings().catch((e) => log("Settings load failed: " + e.message));
+    setInterval(refreshHealth, 8000);
+    setInterval(pollStatus, 1500);
+  </script>
+</body>
+</html>
