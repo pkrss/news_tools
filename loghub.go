@@ -141,7 +141,14 @@ func (w stdLogWriter) Write(p []byte) (int, error) {
 				}
 			}
 		}
-		w.hub.Emit("info", "system", msg)
+		level := "info"
+		upper := strings.ToUpper(msg)
+		if strings.HasPrefix(upper, "ERROR:") || strings.HasPrefix(upper, "FATAL:") {
+			level = "error"
+		} else if strings.HasPrefix(upper, "WARN:") || strings.HasPrefix(upper, "WARNING:") {
+			level = "warn"
+		}
+		w.hub.Emit(level, "system", msg)
 	}
 	return n, err
 }

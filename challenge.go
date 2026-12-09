@@ -81,7 +81,15 @@ func waitCloudflareInBrowser(parent context.Context, targetURL string, jar http.
 	allocCtx, allocCancel := chromedp.NewExecAllocator(parent, opts...)
 	defer allocCancel()
 
-	taskCtx, taskCancel := chromedp.NewContext(allocCtx)
+	// Old cdproto expects cookiePartitionKey as string; modern Chrome sends an object.
+	// That mismatch is harmless noise — skip it. Other chromedp errors keep the feed URL.
+	taskCtx, taskCancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		if strings.Contains(msg, "could not unmarshal event") && strings.Contains(msg, "cookiePart") {
+			return
+		}
+		appLogs.Emit("warn", "proxy", "chromedp: "+msg+" · "+targetURL)
+	}))
 	defer taskCancel()
 
 	taskCtx, timeoutCancel := context.WithTimeout(taskCtx, 5*time.Minute)
