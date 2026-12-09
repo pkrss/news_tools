@@ -520,6 +520,8 @@
       pointer-events: none;
     }
     #packChangeHint:empty { display: none; }
+    .pack-item.is-hidden { display: none; }
+    #packSearch { margin-bottom: 0.75rem; }
     .url-box {
       display: flex;
       gap: 0.5rem;
@@ -689,6 +691,10 @@
     <details class="fold" open id="langPacksSection">
       <summary>Language packs</summary>
       <p class="hint">Select translation pairs for the Argos venv. Confirm installs new checks and removes unchecked packs.</p>
+      <div class="field">
+        <label for="packSearch">Search</label>
+        <input type="search" id="packSearch" placeholder="Filter by name or id…" spellcheck="false" autocomplete="off" />
+      </div>
       <div class="pack-grid" id="trPackageList"></div>
       <p class="hint" id="packChangeHint" style="margin:0.75rem 0 0"></p>
       <div class="actions" style="margin-top:0.75rem">
@@ -1537,6 +1543,14 @@
       syncPackConfirmState();
     }
 
+    function filterLangPacks() {
+      const q = (($("packSearch") && $("packSearch").value) || "").trim().toLowerCase();
+      document.querySelectorAll("#trPackageList .pack-item").forEach((el) => {
+        const hay = (el.dataset.search || "").toLowerCase();
+        el.classList.toggle("is-hidden", !!q && !hay.includes(q));
+      });
+    }
+
     function renderLangPacks(data) {
       const section = $("langPacksSection");
       const eng = (data.engines || []).find((e) => e.id === "argos") || {};
@@ -1552,6 +1566,7 @@
         const ready = installedPackIds.has(m.id);
         const label = document.createElement("label");
         label.className = "pack-item";
+        label.dataset.search = `${m.label} ${m.id}`;
         label.innerHTML = `
           <input type="checkbox" value="${escapeAttr(m.id)}" ${ready ? "checked" : ""} ${argosOk ? "" : "disabled"} />
           <span class="pack-label">${escapeHtml(m.label)}<span class="pack-id">${escapeHtml(m.id)}</span></span>`;
@@ -1560,6 +1575,7 @@
       models.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
         cb.addEventListener("change", syncPackConfirmState);
       });
+      filterLangPacks();
       syncPackConfirmState();
       if (!argosOk) {
         const hint = $("packChangeHint");
@@ -1632,6 +1648,7 @@
       }
       await loadTranslateEngines().catch(() => {});
     });
+    $("packSearch").addEventListener("input", filterLangPacks);
     $("packCommonBtn").addEventListener("click", () => {
       const common = new Set(COMMON_PACK_IDS);
       setPackChecks((id) => common.has(id));
