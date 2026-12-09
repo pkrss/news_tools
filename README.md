@@ -39,10 +39,11 @@ The control panel at `/` also shows engine status and copyable install commands.
 News can call this helper with language (`auto` supported), voice, and text, and play the returned WAV:
 
 ```
-http://127.0.0.1:18080/tts?text={text}&lang={lang}
+http://127.0.0.1:18080/rss_api/tts?apiKey=…&text={text}&lang={lang}
 ```
 
 Optional: `voice`, `rate` / `speed`. Also `POST /tts` with JSON `{text, lang, voice, rate}`.
+Prefix (`rss_api` by default) and `apiKey` are set in the **Basic** tab; root paths still work for the control panel.
 
 In news Tools → Speak, choose **Local helper** (or paste the URL as Custom speak URL).
 
@@ -70,9 +71,9 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel (TTS + Translate + CORS + Network + Logs) |
+| `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Logs) |
 | `/health` | GET | Liveness |
-| `/api/settings` | GET/POST | `{humanInteract, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
+| `/api/settings` | GET/POST | `{apiPrefix, apiKey, humanInteract, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
 | `/api/status` | GET | Settings + challenge state |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |

@@ -229,7 +229,7 @@ func main() {
 		time.Sleep(300 * time.Millisecond)
 		openBrowser("http://" + addr + "/")
 	}()
-	if err := http.ListenAndServe(addr, mux); err != nil {
+	if err := http.ListenAndServe(addr, stripAPIPrefix(mux)); err != nil {
 		log.Fatal(err)
 	}
 }

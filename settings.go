@@ -1,13 +1,20 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 )
 
 type Settings struct {
+	APIPrefix          string `json:"apiPrefix"`
+	APIKey             string `json:"apiKey"`
 	HumanInteract      bool   `json:"humanInteract"`
 	RateLimitEnabled   bool   `json:"rateLimitEnabled"`
 	RateLimitPerMinute int    `json:"rateLimitPerMinute"`
@@ -17,6 +24,8 @@ type Settings struct {
 
 func defaultSettings() Settings {
 	return Settings{
+		APIPrefix:          "rss_api",
+		APIKey:             randomAPIKey(),
 		HumanInteract:      true,
 		RateLimitEnabled:   false,
 		RateLimitPerMinute: 60,
@@ -25,8 +34,24 @@ func defaultSettings() Settings {
 	}
 }
 
+func randomAPIKey() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return hex.EncodeToString([]byte("pkrss-fallback-key"))
+	}
+	return hex.EncodeToString(b)
+}
+
+func normalizeAPIPrefix(p string) string {
+	p = strings.TrimSpace(p)
+	p = strings.Trim(p, "/")
+	return p
+}
+
 func normalizeSettings(s Settings) Settings {
 	out := s
+	out.APIPrefix = normalizeAPIPrefix(out.APIPrefix)
+	out.APIKey = strings.TrimSpace(out.APIKey)
 	if out.RateLimitPerMinute <= 0 {
 		out.RateLimitPerMinute = 60
 	}
@@ -42,13 +67,62 @@ func normalizeSettings(s Settings) Settings {
 	return out
 }
 
+func settingsPath() string {
+	return filepath.Join(dataDir(), "settings.json")
+}
+
+func loadSettingsFromDisk() (Settings, map[string]json.RawMessage, bool) {
+	b, err := os.ReadFile(settingsPath())
+	if err != nil {
+		return Settings{}, nil, false
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return Settings{}, nil, false
+	}
+	var s Settings
+	if err := json.Unmarshal(b, &s); err != nil {
+		return Settings{}, nil, false
+	}
+	return s, raw, true
+}
+
+func saveSettingsToDisk(s Settings) {
+	path := settingsPath()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(path, b, 0o600)
+}
+
 type settingsStore struct {
 	mu sync.RWMutex
 	s  Settings
 }
 
 func newSettingsStore() *settingsStore {
-	return &settingsStore{s: defaultSettings()}
+	s := defaultSettings()
+	if loaded, raw, ok := loadSettingsFromDisk(); ok {
+		s = loaded
+		dirty := false
+		if _, has := raw["apiKey"]; !has {
+			s.APIKey = randomAPIKey()
+			dirty = true
+			if _, hasP := raw["apiPrefix"]; !hasP {
+				s.APIPrefix = "rss_api"
+			}
+		}
+		s = normalizeSettings(s)
+		if dirty {
+			saveSettingsToDisk(s)
+		}
+	} else {
+		s = normalizeSettings(s)
+		saveSettingsToDisk(s)
+	}
+	return &settingsStore{s: s}
 }
 
 func (st *settingsStore) get() Settings {
@@ -61,11 +135,14 @@ func (st *settingsStore) set(s Settings) Settings {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.s = normalizeSettings(s)
+	saveSettingsToDisk(st.s)
 	return st.s
 }
 
 func (s Settings) summary() string {
 	parts := []string{
+		"apiPrefix=" + s.APIPrefix,
+		"apiKey=" + strconv.FormatBool(s.APIKey != ""),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"rateLimit=" + strconv.FormatBool(s.RateLimitEnabled),
 	}
@@ -106,6 +183,34 @@ func (s Settings) proxyEnvVars() []string {
 		"https_proxy=" + v,
 		"all_proxy=" + v,
 	}
+}
+
+// publicAPIBase is http://127.0.0.1:18080[/prefix]
+func publicAPIBase() string {
+	base := "http://127.0.0.1:18080"
+	if p := normalizeAPIPrefix(appSettings.get().APIPrefix); p != "" {
+		base += "/" + p
+	}
+	return base
+}
+
+// newsEndpointURL builds a news-facing URL with optional apiKey query.
+func newsEndpointURL(path, query string) string {
+	base := publicAPIBase() + path
+	s := appSettings.get()
+	q := query
+	if s.APIKey != "" {
+		ak := "apiKey=" + url.QueryEscape(s.APIKey)
+		if q != "" {
+			q = ak + "&" + q
+		} else {
+			q = ak
+		}
+	}
+	if q != "" {
+		return base + "?" + q
+	}
+	return base
 }
 
 type challengeState struct {

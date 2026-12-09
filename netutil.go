@@ -3,6 +3,7 @@ package main
 import (
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -86,6 +87,45 @@ func withRateLimit(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSpace(appSettings.get().APIKey)
+		if key != "" {
+			got := strings.TrimSpace(r.URL.Query().Get("apiKey"))
+			if got == "" || got != key {
+				appLogs.Emit("warn", "settings", "apiKey rejected "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"error":   "unauthorized",
+					"message": "missing or invalid apiKey",
+				})
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
 func wrapAPI(next http.HandlerFunc) http.HandlerFunc {
-	return withCORS(withRateLimit(next))
+	return withCORS(withRateLimit(withAPIKey(next)))
+}
+
+// stripAPIPrefix rewrites /{apiPrefix}/… → /… when a prefix is configured.
+func stripAPIPrefix(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := normalizeAPIPrefix(appSettings.get().APIPrefix)
+		if p != "" {
+			pref := "/" + p
+			if r.URL.Path == pref || strings.HasPrefix(r.URL.Path, pref+"/") {
+				r2 := r.Clone(r.Context())
+				u := *r.URL
+				u.Path = strings.TrimPrefix(r.URL.Path, pref)
+				if u.Path == "" {
+					u.Path = "/"
+				}
+				r2.URL = &u
+				r = r2
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

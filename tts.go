@@ -914,7 +914,7 @@ func handleTTSEngines(w http.ResponseWriter, r *http.Request) {
 		"piperModelsDir": piperModelsDir(),
 		"models":         curatedPiperModels,
 		"installedPiper": listPiperVoices(),
-		"newsUrl":        "http://127.0.0.1:18080/tts?text={text}&lang={lang}",
+		"newsUrl":        newsEndpointURL("/tts", "text={text}&lang={lang}"),
 	})
 }
 

@@ -540,6 +540,7 @@
     </header>
 
     <nav class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="false" data-tab="basic">Basic</button>
       <button type="button" role="tab" aria-selected="false" data-tab="cors">CORS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
       <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
@@ -699,6 +700,26 @@
     </details>
     </div>
 
+    <div class="panel" id="panel-basic" role="tabpanel">
+    <details class="fold" open>
+      <summary>API access</summary>
+      <p class="hint">Prefix and key used by news for CORS, Translate, and TTS. Empty prefix keeps root paths. Non-empty key requires <code>apiKey=</code> on those requests.</p>
+      <div class="field">
+        <label for="apiPrefix">API prefix</label>
+        <input type="text" id="apiPrefix" placeholder="rss_api" spellcheck="false" />
+      </div>
+      <p class="hint">Default <code>rss_api</code> → <code>http://127.0.0.1:18080/rss_api/…</code>. Leave empty for root paths.</p>
+      <div class="field">
+        <label for="apiKey">API key</label>
+        <input type="text" id="apiKey" placeholder="apiKey" spellcheck="false" autocomplete="off" />
+      </div>
+      <p class="hint">Query param <code>apiKey</code>. Generated on first run; clear and save to disable auth.</p>
+      <div class="actions">
+        <button type="button" id="saveBasicBtn">Save</button>
+      </div>
+    </details>
+    </div>
+
     <div class="panel" id="panel-cors" role="tabpanel">
     <details class="fold" open>
       <summary>CORS API</summary>
@@ -833,8 +854,27 @@
       }
     }
 
+    function refreshNewsURLs(s) {
+      const prefix = String(s && s.apiPrefix != null ? s.apiPrefix : ($("apiPrefix").value || ""))
+        .trim().replace(/^\/+|\/+$/g, "");
+      const key = String(s && s.apiKey != null ? s.apiKey : ($("apiKey").value || "")).trim();
+      const base = "http://127.0.0.1:18080" + (prefix ? "/" + prefix : "");
+      const ak = key ? "apiKey=" + encodeURIComponent(key) + "&" : "";
+      if ($("newsTtsUrl")) $("newsTtsUrl").value = base + "/tts?" + ak + "text={text}&lang={lang}";
+      if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + ak + "q={text}&tl={target}";
+      if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + ak + "url=${encodeURIComponent(url)}";
+    }
+
+    function withApiKey(path) {
+      const key = ($("apiKey") && $("apiKey").value || "").trim();
+      if (!key) return path;
+      return path + (path.includes("?") ? "&" : "?") + "apiKey=" + encodeURIComponent(key);
+    }
+
     function applySettingsToForm(s) {
       if (!s || typeof s !== "object") return;
+      if (typeof s.apiPrefix === "string") $("apiPrefix").value = s.apiPrefix;
+      if (typeof s.apiKey === "string") $("apiKey").value = s.apiKey;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
       if (typeof s.rateLimitEnabled === "boolean") $("rateLimitEnabled").checked = s.rateLimitEnabled;
       if (typeof s.rateLimitPerMinute === "number" && s.rateLimitPerMinute > 0) {
@@ -843,11 +883,14 @@
       if (typeof s.proxyEnabled === "boolean") $("proxyEnabled").checked = s.proxyEnabled;
       if (typeof s.proxyURL === "string") $("proxyURL").value = s.proxyURL;
       syncNetworkFields();
+      refreshNewsURLs(s);
     }
 
     function collectSettings() {
       const rpm = parseInt($("rateLimitPerMinute").value, 10);
       return {
+        apiPrefix: ($("apiPrefix").value || "").trim(),
+        apiKey: ($("apiKey").value || "").trim(),
         humanInteract: !!$("humanInteract").checked,
         rateLimitEnabled: !!$("rateLimitEnabled").checked,
         rateLimitPerMinute: Number.isFinite(rpm) && rpm > 0 ? rpm : 60,
@@ -878,7 +921,7 @@
       });
       const s = await r.json();
       applySettingsToForm(s);
-      log(`Settings saved: rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
     }
 
     let lastChallengeActive = false;
@@ -987,7 +1030,7 @@
       btn.textContent = "Downloading…";
       log(`Downloading Piper model ${id}…`);
       try {
-        const r = await fetch("/tts/models/download", {
+        const r = await fetch(withApiKey("/tts/models/download"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id }),
@@ -1005,7 +1048,7 @@
     }
 
     async function loadEngines() {
-      const r = await fetch("/tts/engines");
+      const r = await fetch(withApiKey("/tts/engines"));
       const j = await r.json();
       renderEngines(j);
       renderSpeakControls(j.speakControls);
@@ -1044,7 +1087,7 @@
     }
 
     async function loadVoices() {
-      const r = await fetch("/tts/voices");
+      const r = await fetch(withApiKey("/tts/voices"));
       const j = await r.json();
       allVoices = j.voices || [];
       refreshVoiceSelect();
@@ -1106,7 +1149,7 @@
       if (speakPoll) clearInterval(speakPoll);
       speakPoll = setInterval(async () => {
         try {
-          const r = await fetch("/tts/status");
+          const r = await fetch(withApiKey("/tts/status"));
           const j = await r.json();
           if (!j.playing) setStopEnabled(false);
         } catch (_) { /* ignore */ }
@@ -1119,13 +1162,16 @@
       audio.loop = false;
       setStopEnabled(false);
       try {
-        await fetch("/tts/stop", { method: "POST" });
+        await fetch(withApiKey("/tts/stop"), { method: "POST" });
         log("TTS stopped");
       } catch (e) {
         log("TTS stop failed: " + e.message);
       }
     }
 
+    $("saveBasicBtn").addEventListener("click", () => {
+      saveSettings().catch((e) => log("Save failed: " + e.message));
+    });
     $("humanInteract").addEventListener("change", saveSettings);
     $("rateLimitEnabled").addEventListener("change", () => { syncNetworkFields(); saveSettings(); });
     $("rateLimitPerMinute").addEventListener("change", saveSettings);
@@ -1155,7 +1201,7 @@
       $("fetchRss").disabled = true;
       log(`Fetching ${url} …`);
       try {
-        const r = await fetch("/rss?url=" + encodeURIComponent(url));
+        const r = await fetch(withApiKey("/rss?url=" + encodeURIComponent(url)));
         const ct = r.headers.get("content-type") || "";
         const text = await r.text();
         if (ct.includes("application/json")) {
@@ -1183,7 +1229,7 @@
         const audio = $("ttsAudio");
         audio.pause();
         audio.loop = false;
-        const r = await fetch("/tts/speak", {
+        const r = await fetch(withApiKey("/tts/speak"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
@@ -1201,7 +1247,7 @@
     async function fetchNetworkAudio() {
       const body = ttsPayload();
       if (!body.text) { log("Enter text"); return null; }
-      const r = await fetch("/tts", {
+      const r = await fetch(withApiKey("/tts"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -1217,7 +1263,7 @@
     $("audioBtn").addEventListener("click", async () => {
       $("audioBtn").disabled = true;
       try {
-        await fetch("/tts/stop", { method: "POST" }).catch(() => {});
+        await fetch(withApiKey("/tts/stop"), { method: "POST" }).catch(() => {});
         setStopEnabled(false);
         const result = await fetchNetworkAudio();
         if (!result) return;
@@ -1523,7 +1569,7 @@
     }
 
     async function loadTranslateEngines() {
-      const r = await fetch("/translate/engines");
+      const r = await fetch(withApiKey("/translate/engines"));
       const j = await r.json();
       renderTranslateEngines(j);
     }
@@ -1548,7 +1594,7 @@
             "Delete Argos engine",
             "Removing managed Argos venv…",
             async () => {
-              const r = await fetch("/translate/install", {
+              const r = await fetch(withApiKey("/translate/install"), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "delete" }),
@@ -1571,7 +1617,7 @@
           "Install Argos engine",
           "Installing Argos venv + package — watch Logs (Translate filter) for pip output…",
           async () => {
-            const r = await fetch("/translate/install", {
+            const r = await fetch(withApiKey("/translate/install"), {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ action: "engine" }),
@@ -1605,7 +1651,7 @@
           "Confirm",
           `Updating language packs (${parts.join(", ")}) — watch Logs for progress…`,
           async () => {
-            const r = await fetch("/translate/install", {
+            const r = await fetch(withApiKey("/translate/install"), {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ action: "packages", pairs: add, remove }),
@@ -1627,7 +1673,7 @@
       if (!q) { trLog("Enter text"); return; }
       $("translateBtn").disabled = true;
       try {
-        const r = await fetch("/translate", {
+        const r = await fetch(withApiKey("/translate"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1648,9 +1694,12 @@
     });
 
     refreshHealth();
-    loadSettings().catch((e) => log("Settings load failed: " + e.message));
-    loadEngines().then(loadVoices).catch((e) => log("Engines load failed: " + e.message));
-    loadTranslateEngines().catch((e) => trLog("Translate engines: " + e.message));
+    loadSettings()
+      .then(() => Promise.all([
+        loadEngines().then(loadVoices),
+        loadTranslateEngines(),
+      ]))
+      .catch((e) => log("Init failed: " + e.message));
     connectLogsWS();
     setInterval(refreshHealth, 8000);
     setInterval(pollStatus, 1500);
