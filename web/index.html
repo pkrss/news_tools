@@ -165,7 +165,7 @@
     .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
     .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 25%, transparent); }
 
-    section {
+    section, details.fold {
       margin-top: 1.75rem;
       padding: 1.25rem 1.35rem;
       background: color-mix(in srgb, var(--bg1) 88%, transparent);
@@ -173,17 +173,37 @@
       border-radius: 12px;
       backdrop-filter: blur(8px);
     }
-    section h2 {
+    section h2, details.fold > summary {
       margin: 0 0 0.35rem;
       font-size: 1.05rem;
       font-weight: 600;
     }
-    section .hint {
+    details.fold > summary {
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    details.fold > summary::-webkit-details-marker { display: none; }
+    details.fold > summary::before {
+      content: "▸";
+      display: inline-block;
+      font-size: 0.85em;
+      color: var(--muted);
+      transition: transform 0.12s ease;
+      flex-shrink: 0;
+    }
+    details.fold[open] > summary::before { transform: rotate(90deg); }
+    details.fold[open] > summary { margin-bottom: 0.35rem; }
+    details.fold:not([open]) > summary { margin-bottom: 0; }
+    section .hint, details.fold .hint {
       margin: 0 0 1rem;
       color: var(--muted);
       font-size: 0.88rem;
     }
-    section .hint code, .inline-code {
+    section .hint code, details.fold .hint code, .inline-code {
       font-family: "JetBrains Mono", monospace;
       font-size: 0.78rem;
       color: var(--ink);
@@ -523,16 +543,16 @@
     </nav>
 
     <div class="panel active" id="panel-control" role="tabpanel">
-    <section>
-      <h2>TTS API</h2>
+    <details class="fold" open>
+      <summary>TTS API</summary>
       <div class="url-box">
         <input type="text" id="newsTtsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
-    </section>
+    </details>
 
-    <section>
-      <h2>Text to speech</h2>
+    <details class="fold" open>
+      <summary>Text to speech</summary>
       <p class="hint">Test local playback or fetch WAV audio (same API news uses).</p>
       <div class="field">
         <label for="ttsText">Text</label>
@@ -577,37 +597,37 @@
         <button type="button" class="secondary" id="stopBtn" disabled>Stop</button>
       </div>
       <audio id="ttsAudio" controls style="width:100%; margin-top:0.85rem; display:none"></audio>
-    </section>
+    </details>
 
-    <section>
-      <h2>TTS engines</h2>
+    <details class="fold" open>
+      <summary>TTS engines</summary>
       <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper).</p>
       <div class="engine-list" id="engineList"></div>
       <p class="hint" id="audioEngineHint"></p>
       <div class="actions">
         <button type="button" class="secondary" id="refreshEngines">Refresh engines</button>
       </div>
-    </section>
+    </details>
 
-    <section>
-      <h2>Piper small models</h2>
+    <details class="fold" open>
+      <summary>Piper small models</summary>
       <p class="hint">Optional neural voices. Install the Piper binary first, then download a model into <code id="piperDir">~/.local/share/pkrss-helper/piper</code>.</p>
       <div id="modelList"></div>
       <p class="hint" style="margin-top:0.75rem">Also see <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">rhasspy/piper</a> and voice packs on Hugging Face.</p>
-    </section>
+    </details>
     </div>
 
     <div class="panel" id="panel-translate" role="tabpanel">
-    <section>
-      <h2>Translate API</h2>
+    <details class="fold" open>
+      <summary>Translate API</summary>
       <div class="url-box">
         <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate" />
         <button type="button" class="secondary" id="copyTranslateUrl">Copy</button>
       </div>
-    </section>
+    </details>
 
-    <section>
-      <h2>Translate</h2>
+    <details class="fold" open>
+      <summary>Translate</summary>
       <p class="hint">Offline Argos Translate for news. Choose <strong>Local helper</strong> in news Tools → Translate after installing the engine below.</p>
       <div class="field">
         <label for="trText">Text</label>
@@ -646,10 +666,10 @@
         <button type="button" id="translateBtn">Translate</button>
       </div>
       <pre class="log" id="trOut" style="min-height:4.5rem"></pre>
-    </section>
+    </details>
 
-    <section>
-      <h2>Translate engine</h2>
+    <details class="fold" open>
+      <summary>Translate engine</summary>
       <p class="hint">Install a Python venv with Argos Translate, then download language packs. Requires <code>python3</code> on PATH.</p>
       <div class="engine-list" id="trEngineList"></div>
       <p class="hint" id="trEngineHint"></p>
@@ -658,10 +678,10 @@
         <button type="button" class="secondary" id="refreshTrEngines">Refresh</button>
       </div>
       <p class="hint" style="margin-top:0.75rem">Venv path: <code id="argosVenv">~/.local/share/pkrss-helper/argos-venv</code></p>
-    </section>
+    </details>
 
-    <section id="langPacksSection">
-      <h2>Language packs</h2>
+    <details class="fold" open id="langPacksSection">
+      <summary>Language packs</summary>
       <p class="hint">Select translation pairs for the Argos venv. Confirm installs new checks and removes unchecked packs.</p>
       <div class="pack-grid" id="trPackageList"></div>
       <p class="hint" id="packChangeHint" style="margin:0.75rem 0 0"></p>
@@ -671,20 +691,20 @@
         <button type="button" class="secondary" id="packClearBtn">Deselect all</button>
         <button type="button" id="packConfirmBtn" disabled>Confirm</button>
       </div>
-    </section>
+    </details>
     </div>
 
     <div class="panel" id="panel-cors" role="tabpanel">
-    <section>
-      <h2>CORS API</h2>
+    <details class="fold" open>
+      <summary>CORS API</summary>
       <div class="url-box">
         <input type="text" id="newsCorsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss?url=" />
         <button type="button" class="secondary" id="copyCorsUrl">Copy</button>
       </div>
-    </section>
+    </details>
 
-    <section>
-      <h2>Human interaction</h2>
+    <details class="fold" open>
+      <summary>Human interaction</summary>
       <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
       <div class="row">
         <div>
@@ -701,10 +721,10 @@
         <div>Complete the Cloudflare check in the opened browser window.</div>
         <div style="margin-top:0.4rem"><code id="challengeUrl"></code></div>
       </div>
-    </section>
+    </details>
 
-    <section>
-      <h2>RSS proxy</h2>
+    <details class="fold" open>
+      <summary>RSS proxy</summary>
       <p class="hint">Fetch a remote feed through this helper (same as <code>/rss?url=</code>).</p>
       <div class="field">
         <label for="rssUrl">Feed URL</label>
@@ -715,7 +735,7 @@
         <button type="button" class="secondary" id="clearLog">Clear log</button>
       </div>
       <pre class="log" id="log"></pre>
-    </section>
+    </details>
     </div>
 
     <div class="panel" id="panel-logs" role="tabpanel">
