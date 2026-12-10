@@ -203,6 +203,13 @@ func resolveWindowsVoice(lang, want string) ttsVoiceInfo {
 	return ttsVoiceInfo{ID: "default", Lang: lang, Engine: "winrt", Label: "System default"}
 }
 
+func invalidateWindowsVoicesCache() {
+	winVoicesMu.Lock()
+	winVoicesCache = nil
+	winVoicesAt = time.Time{}
+	winVoicesMu.Unlock()
+}
+
 // listWindowsVoices prefers WinRT voices (Settings → Speech), then classic SAPI Desktop voices.
 func listWindowsVoices() []ttsVoiceInfo {
 	if runtime.GOOS != "windows" {

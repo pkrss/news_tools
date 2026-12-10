@@ -100,6 +100,7 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/tts/voices` | GET | Available voices |
 | `/tts/engines` | GET | Engine status + install hints + Piper models |
 | `/tts/models/download` | POST | `{id}` download curated Piper voice |
+| `/tts/windows/speech` | GET/POST | Windows only: list/install/uninstall speech language packs; `{action, language?, page?}` |
 | `/translate` | GET/POST | `{q\|text, source?, target, split?}` or `{items:[…]}` |
 | `/translate/engines` | GET | Argos status + install hints + available packs |
 | `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |

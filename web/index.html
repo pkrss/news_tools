@@ -708,6 +708,30 @@
       </div>
     </details>
 
+    <details class="fold" open id="winSpeechFold" hidden>
+      <summary>Windows speech languages</summary>
+      <p class="hint">Manage WinRT voices (same as Settings → Time &amp; language → Speech). Install adds a language pack with Text-to-Speech; UAC approval is required.</p>
+      <p class="hint" id="winSpeechHint"></p>
+      <div class="actions" style="margin-bottom:0.75rem">
+        <button type="button" class="secondary" id="winSpeechOpenSpeech">Open Speech settings</button>
+        <button type="button" class="secondary" id="winSpeechOpenLang">Open Language settings</button>
+        <button type="button" class="secondary" id="winSpeechRefresh">Refresh</button>
+      </div>
+      <div class="grid2" style="margin-bottom:0.75rem">
+        <div class="field">
+          <label for="winSpeechCustom">Custom language code</label>
+          <input type="text" id="winSpeechCustom" placeholder="e.g. ja-JP" spellcheck="false" />
+        </div>
+        <div class="field" style="display:flex;align-items:flex-end;gap:0.5rem">
+          <button type="button" id="winSpeechInstallCustom">Install</button>
+          <button type="button" class="secondary" id="winSpeechUninstallCustom">Uninstall</button>
+        </div>
+      </div>
+      <div id="winSpeechPackList"></div>
+      <p class="hint" style="margin-top:0.75rem">Installed WinRT voices</p>
+      <div id="winSpeechVoiceList"></div>
+    </details>
+
     <details class="fold" open>
       <summary>Piper small models</summary>
       <p class="hint">Optional neural voices. Install the Piper binary first, then download a model into <code id="piperDir">~/.local/share/pkrss-helper/piper</code>.</p>
@@ -1104,7 +1128,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
       );
     }
 
@@ -1609,6 +1633,100 @@
       const j = await r.json();
       renderEngines(j);
       renderSpeakControls(j.speakControls);
+      if ((j.os || "") === "windows") {
+        $("winSpeechFold").hidden = false;
+        loadWinSpeech().catch((e) => log("Windows speech: " + e.message));
+      } else if ($("winSpeechFold")) {
+        $("winSpeechFold").hidden = true;
+      }
+    }
+
+    async function loadWinSpeech() {
+      const r = await fetch(withApiKey("/tts/windows/speech"));
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      renderWinSpeech(j);
+    }
+
+    function renderWinSpeech(data) {
+      const hint = $("winSpeechHint");
+      if (data.busy) {
+        hint.textContent = `Busy: ${data.job || "working"}… Approve UAC if prompted, then Refresh.`;
+      } else {
+        hint.textContent = data.hint || "";
+      }
+      const packs = $("winSpeechPackList");
+      packs.innerHTML = "";
+      (data.packs || []).forEach((p) => {
+        const row = document.createElement("div");
+        row.className = "model-row";
+        const meta = p.installed
+          ? `${p.id} · TTS ${p.textToSpeech ? "yes" : "no"} · ${p.voiceCount || 0} voice(s)`
+          : `${p.id} · not installed`;
+        const badge = p.installed ? "ok" : "";
+        row.innerHTML = `
+          <div>
+            <div>${escapeHtml(p.label)} ${p.installed ? `<span class="badge ${badge}">installed</span>` : ""}</div>
+            <div class="model-meta">${escapeHtml(meta)}</div>
+          </div>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;justify-content:flex-end">
+            <button type="button" class="secondary" data-win-install="${escapeAttr(p.id)}" ${p.installed || data.busy ? "disabled" : ""}>Install</button>
+            <button type="button" class="secondary" data-win-uninstall="${escapeAttr(p.id)}" ${!p.installed || data.busy ? "disabled" : ""}>Uninstall</button>
+          </div>`;
+        packs.appendChild(row);
+      });
+      packs.querySelectorAll("[data-win-install]").forEach((btn) => {
+        btn.addEventListener("click", () => winSpeechAction("install", btn.getAttribute("data-win-install")));
+      });
+      packs.querySelectorAll("[data-win-uninstall]").forEach((btn) => {
+        btn.addEventListener("click", () => winSpeechAction("uninstall", btn.getAttribute("data-win-uninstall")));
+      });
+      const voices = $("winSpeechVoiceList");
+      voices.innerHTML = "";
+      const list = data.voices || [];
+      if (!list.length) {
+        voices.innerHTML = `<p class="hint">No WinRT voices yet. Install a language pack with Text-to-Speech.</p>`;
+      } else {
+        list.forEach((v) => {
+          const el = document.createElement("div");
+          el.className = "model-meta";
+          el.textContent = `${v.label || v.id} · ${v.lang || ""}`;
+          voices.appendChild(el);
+        });
+      }
+    }
+
+    async function winSpeechAction(action, language, page) {
+      const body = { action };
+      if (language) body.language = language;
+      if (page) body.page = page;
+      log(`Windows speech ${action}${language ? " " + language : ""}…`);
+      try {
+        const r = await fetch(withApiKey("/tts/windows/speech"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || j.message || r.status);
+        if (j.message) log(j.message);
+        else log(`Windows speech ${action} OK`);
+        if (action === "install" || action === "uninstall") {
+          // poll until job finishes
+          for (let i = 0; i < 120; i++) {
+            await new Promise((res) => setTimeout(res, 2000));
+            const st = await fetch(withApiKey("/tts/windows/speech")).then((x) => x.json());
+            renderWinSpeech(st);
+            if (!st.busy) break;
+          }
+          await loadVoices();
+        } else if (action === "refresh") {
+          renderWinSpeech(j);
+          await loadVoices();
+        }
+      } catch (e) {
+        log("Windows speech failed: " + e.message);
+      }
     }
 
     let allVoices = [];
@@ -1766,6 +1884,21 @@
     $("refreshEngines").addEventListener("click", () => {
       loadEngines().then(loadVoices).catch((e) => log(e.message));
     });
+    if ($("winSpeechRefresh")) {
+      $("winSpeechRefresh").addEventListener("click", () => winSpeechAction("refresh"));
+      $("winSpeechOpenSpeech").addEventListener("click", () => winSpeechAction("openSettings", "", "speech"));
+      $("winSpeechOpenLang").addEventListener("click", () => winSpeechAction("openSettings", "", "language"));
+      $("winSpeechInstallCustom").addEventListener("click", () => {
+        const lang = $("winSpeechCustom").value.trim();
+        if (!lang) { log("Enter a language code"); return; }
+        winSpeechAction("install", lang);
+      });
+      $("winSpeechUninstallCustom").addEventListener("click", () => {
+        const lang = $("winSpeechCustom").value.trim();
+        if (!lang) { log("Enter a language code"); return; }
+        winSpeechAction("uninstall", lang);
+      });
+    }
     $("copyNewsUrl").addEventListener("click", () => {
       navigator.clipboard.writeText($("newsTtsUrl").value).then(
         () => log("Copied news TTS URL"),

@@ -313,6 +313,7 @@ func main() {
 	mux.HandleFunc("/tts/voices", wrapAPI(handleTTSVoices))
 	mux.HandleFunc("/tts/engines", wrapAPI(handleTTSEngines))
 	mux.HandleFunc("/tts/models/download", wrapAPI(handleTTSModelDownload))
+	mux.HandleFunc("/tts/windows/speech", wrapAPI(handleWindowsSpeech))
 	mux.HandleFunc("/translate", wrapAPI(handleTranslate))
 	mux.HandleFunc("/translate/engines", wrapAPI(handleTranslateEngines))
 	mux.HandleFunc("/translate/install", wrapAPI(handleTranslateInstall))
