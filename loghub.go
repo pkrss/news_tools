@@ -22,17 +22,30 @@ type LogEntry struct {
 	Message  string `json:"message"`
 }
 
+// wsClient serializes writes; gorilla/websocket allows only one concurrent writer.
+type wsClient struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
+func (c *wsClient) write(payload []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_ = c.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	return c.conn.WriteMessage(websocket.TextMessage, payload)
+}
+
 type logHub struct {
 	mu       sync.RWMutex
 	buf      []LogEntry
-	clients  map[*websocket.Conn]struct{}
+	clients  map[*wsClient]struct{}
 	upgrader websocket.Upgrader
 }
 
 func newLogHub() *logHub {
 	return &logHub{
 		buf:     make([]LogEntry, 0, logHubBufSize),
-		clients: make(map[*websocket.Conn]struct{}),
+		clients: make(map[*wsClient]struct{}),
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return true },
 		},
@@ -64,7 +77,7 @@ func (h *logHub) Emit(level, category, message string) {
 	if len(h.buf) > logHubBufSize {
 		h.buf = h.buf[len(h.buf)-logHubBufSize:]
 	}
-	clients := make([]*websocket.Conn, 0, len(h.clients))
+	clients := make([]*wsClient, 0, len(h.clients))
 	for c := range h.clients {
 		clients = append(clients, c)
 	}
@@ -75,19 +88,18 @@ func (h *logHub) Emit(level, category, message string) {
 		return
 	}
 	for _, c := range clients {
-		_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if err := c.WriteMessage(websocket.TextMessage, payload); err != nil {
+		if err := c.write(payload); err != nil {
 			h.drop(c)
 		}
 	}
 }
 
-func (h *logHub) drop(c *websocket.Conn) {
+func (h *logHub) drop(c *wsClient) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if _, ok := h.clients[c]; ok {
 		delete(h.clients, c)
-		_ = c.Close()
+		_ = c.conn.Close()
 	}
 }
 
@@ -96,9 +108,10 @@ func (h *logHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	client := &wsClient{conn: conn}
 
 	h.mu.Lock()
-	h.clients[conn] = struct{}{}
+	h.clients[client] = struct{}{}
 	history := make([]LogEntry, len(h.buf))
 	copy(history, h.buf)
 	h.mu.Unlock()
@@ -108,16 +121,15 @@ func (h *logHub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if err := conn.WriteMessage(websocket.TextMessage, payload); err != nil {
-			h.drop(conn)
+		if err := client.write(payload); err != nil {
+			h.drop(client)
 			return
 		}
 	}
 
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {
-			h.drop(conn)
+			h.drop(client)
 			return
 		}
 	}
