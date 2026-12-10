@@ -38,7 +38,40 @@ func clearExtraHTTPHeaders(ctx context.Context) error {
 func chromeProfileDir() string {
 	dir := filepath.Join(dataDir(), "chrome-cf-profile")
 	_ = os.MkdirAll(dir, 0o755)
+	prepareChromeProfile(dir)
 	return dir
+}
+
+// prepareChromeProfile quiets translate / crash-restore UI in the persistent profile.
+func prepareChromeProfile(userDataDir string) {
+	prefPath := filepath.Join(userDataDir, "Default", "Preferences")
+	prefs := map[string]any{}
+	if b, err := os.ReadFile(prefPath); err == nil {
+		_ = json.Unmarshal(b, &prefs)
+	}
+	setPref := func(path []string, val any) {
+		cur := prefs
+		for i, key := range path {
+			if i == len(path)-1 {
+				cur[key] = val
+				return
+			}
+			next, _ := cur[key].(map[string]any)
+			if next == nil {
+				next = map[string]any{}
+				cur[key] = next
+			}
+			cur = next
+		}
+	}
+	setPref([]string{"translate", "enabled"}, false)
+	setPref([]string{"browser", "translate", "enabled"}, false)
+	setPref([]string{"profile", "exit_type"}, "Normal")
+	setPref([]string{"profile", "exited_cleanly"}, true)
+	_ = os.MkdirAll(filepath.Dir(prefPath), 0o755)
+	if b, err := json.Marshal(prefs); err == nil {
+		_ = os.WriteFile(prefPath, b, 0o644)
+	}
 }
 
 func isCloudflareChallenge(status int, h http.Header, body []byte) bool {
@@ -184,10 +217,16 @@ func chromeAllocatorOpts() []chromedp.ExecAllocatorOption {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.UserDataDir(chromeProfileDir()),
 		chromedp.Flag("headless", false),
+		// false omits --enable-automation (avoids "controlled by automation" infobar).
 		chromedp.Flag("enable-automation", false),
-		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		// Do not use --disable-blink-features=AutomationControlled: Chrome shows a
+		// bad-flags infobar that anti-bot checks can see. hideWebdriver covers this.
 		chromedp.Flag("no-first-run", true),
 		chromedp.Flag("no-default-browser-check", true),
+		chromedp.Flag("hide-crash-restore-bubble", true),
+		chromedp.Flag("disable-crash-reporter", true),
+		// Override defaults so Translate stays off on newer Chrome builds.
+		chromedp.Flag("disable-features", "site-per-process,Translate,BlinkGenPropertyTrees"),
 		// Use the real installed Chrome UA (do not spoof an old version).
 	)
 	if u := appSettings.get().proxyURLParsed(); u != nil {
