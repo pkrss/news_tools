@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -110,6 +111,9 @@ func argosPythonPath() string {
 }
 
 func systemPython() string {
+	if runtime.GOOS == "windows" {
+		return lookPath("py", "python", "python3")
+	}
 	return lookPath("python3", "python")
 }
 
@@ -373,10 +377,20 @@ func translateInstallHints() []string {
 	venv := argosVenvDir()
 	sysPy := systemPython()
 	if sysPy == "" {
-		sysPy = "python3"
+		if runtime.GOOS == "windows" {
+			sysPy = "python"
+		} else {
+			sysPy = "python3"
+		}
 	}
-	pip := filepath.Join(venv, "bin", "pip")
-	py := filepath.Join(venv, "bin", "python")
+	var pip, py string
+	if runtime.GOOS == "windows" {
+		pip = filepath.Join(venv, "Scripts", "pip.exe")
+		py = filepath.Join(venv, "Scripts", "python.exe")
+	} else {
+		pip = filepath.Join(venv, "bin", "pip")
+		py = filepath.Join(venv, "bin", "python")
+	}
 	return []string{
 		fmt.Sprintf("%s -m venv %s", sysPy, venv),
 		fmt.Sprintf("%s install -U pip argostranslate", pip),
@@ -491,7 +505,7 @@ func runLoggedCmd(cmd *exec.Cmd, category string) error {
 func runArgosVenvSetup() error {
 	sysPy := systemPython()
 	if sysPy == "" {
-		return fmt.Errorf("python3 not found")
+		return fmt.Errorf("python not found on PATH")
 	}
 	venv := argosVenvDir()
 	if err := os.MkdirAll(filepath.Dir(venv), 0o755); err != nil {
@@ -655,15 +669,12 @@ func doTranslateBatch(items []translateItem, source, target string, split bool) 
 func handleTranslate(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		q := r.URL.Query().Get("q")
-		if q == "" {
-			q = r.URL.Query().Get("text")
-		}
-		source := r.URL.Query().Get("source")
+		q := firstNonEmpty(r.URL.Query().Get("q"), r.URL.Query().Get("text"))
+		source := firstNonEmpty(r.URL.Query().Get("source"), r.URL.Query().Get("sl"), r.URL.Query().Get("from"))
 		if source == "" {
 			source = "auto"
 		}
-		target := r.URL.Query().Get("target")
+		target := firstNonEmpty(r.URL.Query().Get("target"), r.URL.Query().Get("tl"), r.URL.Query().Get("to"))
 		split := r.URL.Query().Get("split") != "0" && r.URL.Query().Get("split") != "false"
 		out, err := doTranslate(q, source, target, split)
 		if err != nil {

@@ -80,7 +80,7 @@ POST http://127.0.0.1:18080/translate
 {"q":"Hello","source":"auto","target":"zh"}
 ```
 
-Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=`.
+Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=` (`sl`/`tl` aliases accepted).
 
 ## Endpoints
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf16"
 )
 
 const (
@@ -51,6 +54,10 @@ var (
 	speakBusy    bool
 	speakLooping bool
 	speakGen     uint64
+
+	sapiVoicesMu    sync.Mutex
+	sapiVoicesCache []ttsVoiceInfo
+	sapiVoicesAt    time.Time
 )
 
 type ttsVoiceInfo struct {
@@ -99,15 +106,137 @@ var (
 
 func dataDir() string {
 	ttsDataOnce.Do(func() {
-		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
-			ttsDataDir = filepath.Join(os.TempDir(), "pkrss-helper")
+		if runtime.GOOS == "windows" {
+			if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
+				ttsDataDir = filepath.Join(local, "pkrss-helper")
+			} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+				ttsDataDir = filepath.Join(home, "AppData", "Local", "pkrss-helper")
+			} else {
+				ttsDataDir = filepath.Join(os.TempDir(), "pkrss-helper")
+			}
+			// One-time copy of settings from legacy ~/.local/share path.
+			if home, err := os.UserHomeDir(); err == nil && home != "" {
+				legacy := filepath.Join(home, ".local", "share", "pkrss-helper", "settings.json")
+				dest := filepath.Join(ttsDataDir, "settings.json")
+				if !fileExists(dest) && fileExists(legacy) {
+					_ = os.MkdirAll(ttsDataDir, 0o755)
+					if b, err := os.ReadFile(legacy); err == nil {
+						_ = os.WriteFile(dest, b, 0o644)
+					}
+				}
+			}
 		} else {
-			ttsDataDir = filepath.Join(home, ".local", "share", "pkrss-helper")
+			home, err := os.UserHomeDir()
+			if err != nil || home == "" {
+				ttsDataDir = filepath.Join(os.TempDir(), "pkrss-helper")
+			} else {
+				ttsDataDir = filepath.Join(home, ".local", "share", "pkrss-helper")
+			}
 		}
 		_ = os.MkdirAll(filepath.Join(ttsDataDir, piperModelsRel), 0o755)
 	})
 	return ttsDataDir
+}
+
+// powershellEncoded runs a PowerShell script via -EncodedCommand (UTF-16LE).
+func powershellEncoded(script string) *exec.Cmd {
+	u16 := utf16.Encode([]rune(script))
+	buf := make([]byte, len(u16)*2)
+	for i, r := range u16 {
+		binary.LittleEndian.PutUint16(buf[i*2:], r)
+	}
+	enc := base64.StdEncoding.EncodeToString(buf)
+	return exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc)
+}
+
+func sapiRate(rate float64) int {
+	psRate := int((rate - 1.0) * 5)
+	if psRate < -10 {
+		return -10
+	}
+	if psRate > 10 {
+		return 10
+	}
+	return psRate
+}
+
+func resolveSapiVoice(lang, want string) string {
+	want = strings.TrimSpace(want)
+	if want != "" && !strings.EqualFold(want, "default") {
+		return want
+	}
+	voices := listSapiVoices()
+	v := pickVoice(voices, lang, "")
+	if v.ID != "" {
+		return v.ID
+	}
+	return "default"
+}
+
+func listSapiVoices() []ttsVoiceInfo {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	sapiVoicesMu.Lock()
+	defer sapiVoicesMu.Unlock()
+	if time.Since(sapiVoicesAt) < 5*time.Minute && sapiVoicesCache != nil {
+		return sapiVoicesCache
+	}
+	script := `$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; @($s.GetInstalledVoices() | ForEach-Object { $v = $_.VoiceInfo; [PSCustomObject]@{ Name = $v.Name; Culture = $v.Culture.Name } }) | ConvertTo-Json -Compress`
+	// Use Output (stdout only): NonInteractive PowerShell may emit CLIXML on stderr.
+	out, err := powershellEncoded(script).Output()
+	if err != nil {
+		sapiVoicesCache = []ttsVoiceInfo{{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"}}
+		sapiVoicesAt = time.Now()
+		return sapiVoicesCache
+	}
+	raw := strings.TrimSpace(string(out))
+	if i := strings.Index(raw, "["); i >= 0 {
+		raw = raw[i:]
+	} else if i := strings.Index(raw, "{"); i >= 0 {
+		raw = raw[i:]
+	}
+	if raw == "" {
+		sapiVoicesCache = []ttsVoiceInfo{{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"}}
+		sapiVoicesAt = time.Now()
+		return sapiVoicesCache
+	}
+	type row struct {
+		Name    string `json:"Name"`
+		Culture string `json:"Culture"`
+	}
+	var rows []row
+	if strings.HasPrefix(raw, "{") {
+		var one row
+		if json.Unmarshal([]byte(raw), &one) == nil && one.Name != "" {
+			rows = []row{one}
+		}
+	} else {
+		_ = json.Unmarshal([]byte(raw), &rows)
+	}
+	var voices []ttsVoiceInfo
+	for _, r := range rows {
+		name := strings.TrimSpace(r.Name)
+		if name == "" {
+			continue
+		}
+		lang := strings.TrimSpace(r.Culture)
+		if lang == "" {
+			lang = "en-US"
+		}
+		voices = append(voices, ttsVoiceInfo{
+			ID: name, Lang: lang, Label: name + " (" + lang + ")", Engine: "sapi",
+		})
+	}
+	if len(voices) == 0 {
+		voices = []ttsVoiceInfo{{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"}}
+		sapiVoicesCache = voices
+		sapiVoicesAt = time.Now().Add(-4 * time.Minute) // retry soon on empty
+		return sapiVoicesCache
+	}
+	sapiVoicesCache = voices
+	sapiVoicesAt = time.Now()
+	return sapiVoicesCache
 }
 
 func piperModelsDir() string {
@@ -431,9 +560,7 @@ func listAllVoices() []ttsVoiceInfo {
 	out = append(out, listPiperVoices()...)
 	out = append(out, listEspeakVoices()...)
 	out = append(out, listSayVoices()...)
-	if runtime.GOOS == "windows" {
-		out = append(out, ttsVoiceInfo{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"})
-	}
+	out = append(out, listSapiVoices()...)
 	return out
 }
 
@@ -611,30 +738,19 @@ func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoic
 		return b, vName, "say", readErr
 
 	case "sapi":
-		vName := voice
-		if vName == "" {
-			vName = "default"
-		}
-		psRate := 0
-		if rate > 0 {
-			psRate = int((rate - 1.0) * 5)
-			if psRate < -10 {
-				psRate = -10
-			} else if psRate > 10 {
-				psRate = 10
-			}
-		}
+		vName := resolveSapiVoice(lang, voice)
+		psRate := sapiRate(rate)
 		escaped := strings.ReplaceAll(text, "'", "''")
-		escapedPath := strings.ReplaceAll(outPath, "'", "''")
+		escapedPath := strings.ReplaceAll(outPath, `'`, `''`)
 		voiceLine := ""
-		if voice != "" && !strings.EqualFold(voice, "default") {
-			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(voice, "'", "''"))
+		if vName != "" && !strings.EqualFold(vName, "default") {
+			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(vName, "'", "''"))
 		}
 		script := fmt.Sprintf(
-			"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.SetOutputToWaveFile('%s'); $s.Speak('%s'); $s.Dispose()",
+			"$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.SetOutputToWaveFile('%s'); $s.Speak('%s'); $s.Dispose()",
 			psRate, voiceLine, escapedPath, escaped,
 		)
-		if out, runErr := exec.Command("powershell", "-NoProfile", "-Command", script).CombinedOutput(); runErr != nil {
+		if out, runErr := powershellEncoded(script).CombinedOutput(); runErr != nil {
 			return nil, vName, "sapi", fmt.Errorf("sapi: %v (%s)", runErr, strings.TrimSpace(string(out)))
 		}
 		b, readErr := os.ReadFile(outPath)
@@ -670,25 +786,18 @@ func buildSpeakCmd(text, lang, voice string, rate float64) (*exec.Cmd, error) {
 		return exec.Command("say", args...), nil
 
 	case "windows":
+		vName := resolveSapiVoice(lang, voice)
 		escaped := strings.ReplaceAll(text, "'", "''")
-		psRate := 0
-		if rate > 0 {
-			psRate = int((rate - 1.0) * 5)
-			if psRate < -10 {
-				psRate = -10
-			} else if psRate > 10 {
-				psRate = 10
-			}
-		}
+		psRate := sapiRate(rate)
 		voiceLine := ""
-		if voice != "" && !strings.EqualFold(voice, "default") {
-			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(voice, "'", "''"))
+		if vName != "" && !strings.EqualFold(vName, "default") {
+			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(vName, "'", "''"))
 		}
 		script := fmt.Sprintf(
-			"Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.Speak('%s')",
+			"$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.Speak('%s'); $s.Dispose()",
 			psRate, voiceLine, escaped,
 		)
-		return exec.Command("powershell", "-NoProfile", "-Command", script), nil
+		return powershellEncoded(script), nil
 
 	default:
 		if bin := lookPath("espeak-ng", "espeak"); bin != "" {
