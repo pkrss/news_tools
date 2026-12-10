@@ -267,7 +267,8 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 		return nil, err
 	}
 
-	tabCtx, tabCancel := chromedp.NewContext(b.browserCtx, chromedp.WithErrorf(chromedpErrorf(targetURL)))
+	// Child tab contexts must not pass BrowserOptions (e.g. WithErrorf).
+	tabCtx, tabCancel := chromedp.NewContext(b.browserCtx)
 	defer tabCancel()
 
 	waitFor := 5 * time.Minute
