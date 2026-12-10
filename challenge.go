@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 )
 
@@ -43,9 +44,12 @@ func isCloudflareChallenge(status int, h http.Header, body []byte) bool {
 			return true
 		}
 	}
+	// Do not treat 429 as a challenge — rsshub often rate-limits after CF passes.
 	server := strings.ToLower(h.Get("Server"))
-	if strings.Contains(server, "cloudflare") && (status == 403 || status == 503 || status == 429) {
-		return true
+	if strings.Contains(server, "cloudflare") && (status == 403 || status == 503) {
+		if len(body) == 0 || strings.Contains(strings.ToLower(text), "cloudflare") {
+			return true
+		}
 	}
 	return false
 }
@@ -130,6 +134,10 @@ func putCachedFeed(rawURL string, r *browserFetchResult) {
 	if r == nil || len(r.Body) == 0 {
 		return
 	}
+	// Cache successful clearance results, including non-2xx like 429 rate limits.
+	if looksLikeChallengeHTML(string(r.Body)) {
+		return
+	}
 	feedCacheMu.Lock()
 	defer feedCacheMu.Unlock()
 	feedCache[rawURL] = cachedFeed{
@@ -158,72 +166,93 @@ func isChromeHost(host string) bool {
 	return ok
 }
 
-func fetchURLInBrowser(ctx context.Context, pageURL string) (*browserFetchResult, error) {
+func chromeAllocatorOpts() []chromedp.ExecAllocatorOption {
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.UserDataDir(chromeProfileDir()),
+		chromedp.Flag("headless", false),
+		chromedp.Flag("enable-automation", false),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		chromedp.Flag("no-first-run", true),
+		chromedp.Flag("no-default-browser-check", true),
+		// Use the real installed Chrome UA (do not spoof an old version).
+	)
+	if u := appSettings.get().proxyURLParsed(); u != nil {
+		opts = append(opts, chromedp.ProxyServer(u.String()))
+	}
+	return opts
+}
+
+func hideWebdriver(ctx context.Context) error {
+	_, err := page.AddScriptToEvaluateOnNewDocument(
+		`Object.defineProperty(navigator, 'webdriver', { get: () => undefined });`,
+	).Do(ctx)
+	return err
+}
+
+// readDocumentResult reads the current navigated document (no second fetch()).
+// A post-challenge fetch() often gets a fresh CF 403 under automation.
+func readDocumentResult(ctx context.Context, statusHint int) (*browserFetchResult, error) {
 	var raw string
-	js := fmt.Sprintf(`(async () => {
-  const r = await fetch(%q, {
-    credentials: 'include',
-    cache: 'no-store',
-    headers: {
-      'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*'
-    }
-  });
-  const text = await r.text();
-  return JSON.stringify({
-    status: r.status,
-    ct: r.headers.get('content-type') || '',
-    text: text
-  });
-})()`, pageURL)
+	js := `(() => {
+  const el = document.documentElement;
+  if (!el) return JSON.stringify({ text: '', ct: '', title: '' });
+  const ct = document.contentType || '';
+  let text = '';
+  if (ct.includes('xml') || el.localName === 'rss' || el.localName === 'feed' || el.localName === 'rdf:RDF') {
+    text = new XMLSerializer().serializeToString(el);
+  } else {
+    text = el.outerHTML || '';
+  }
+  return JSON.stringify({ text: text, ct: ct, title: document.title || '' });
+})()`
 	if err := chromedp.Evaluate(js, &raw).Do(ctx); err != nil {
 		return nil, err
 	}
 	var payload struct {
-		Status int    `json:"status"`
-		CT     string `json:"ct"`
-		Text   string `json:"text"`
+		Text  string `json:"text"`
+		CT    string `json:"ct"`
+		Title string `json:"title"`
 	}
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		return nil, fmt.Errorf("parse browser fetch result: %w", err)
+		return nil, fmt.Errorf("parse document result: %w", err)
+	}
+	if payload.Text == "" {
+		return nil, fmt.Errorf("empty document")
+	}
+	status := statusHint
+	if status == 0 {
+		status = 200
+	}
+	if looksLikeChallengeHTML(payload.Text) {
+		status = 403
+	} else if status == 200 {
+		lower := strings.ToLower(payload.Text)
+		if strings.Contains(lower, "too many requests") || payload.Title == "429" ||
+			strings.Contains(payload.Title, "429") {
+			status = 429
+		}
+	}
+	ct := payload.CT
+	if ct == "" {
+		if strings.Contains(payload.Text, "<rss") || strings.Contains(payload.Text, "<feed") {
+			ct = "application/xml; charset=utf-8"
+		} else {
+			ct = "text/html; charset=utf-8"
+		}
 	}
 	return &browserFetchResult{
 		Body:        []byte(payload.Text),
-		ContentType: payload.CT,
-		StatusCode:  payload.Status,
+		ContentType: ct,
+		StatusCode:  status,
 	}, nil
 }
 
-func chromedpErrorf(targetURL string) func(string, ...any) {
-	return func(format string, args ...any) {
-		msg := fmt.Sprintf(format, args...)
-		if strings.Contains(msg, "could not unmarshal event") && strings.Contains(msg, "cookiePart") {
-			return
-		}
-		appLogs.Emit("warn", "proxy", "chromedp: "+msg+" · "+targetURL)
-	}
-}
-
-func originRoot(rawURL string) (string, string, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return "", "", err
-	}
-	host := strings.ToLower(u.Hostname())
-	if host == "" {
-		return "", "", fmt.Errorf("missing host")
-	}
-	return u.Scheme + "://" + u.Host + "/", host, nil
-}
-
 func pageLooksClear(ctx context.Context) (bool, error) {
-	var body string
-	if err := chromedp.Evaluate(`document.documentElement ? document.documentElement.outerHTML : ""`, &body).Do(ctx); err != nil {
+	fr, err := readDocumentResult(ctx, 0)
+	if err != nil {
 		return false, err
 	}
-	if body == "" || looksLikeChallengeHTML(body) {
-		return false, nil
-	}
-	return true, nil
+	return !looksLikeChallengeHTML(string(fr.Body)), nil
 }
 
 func waitPageClear(ctx context.Context, deadline time.Time) error {
@@ -257,14 +286,77 @@ func syncCookies(ctx context.Context, jar http.CookieJar, pageURL string) {
 	_ = applyCookiesToJar(jar, pageURL, cks)
 }
 
+func chromedpErrorf(targetURL string) func(string, ...any) {
+	return func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		if strings.Contains(msg, "could not unmarshal event") && strings.Contains(msg, "cookiePart") {
+			return
+		}
+		appLogs.Emit("warn", "proxy", "chromedp: "+msg+" · "+targetURL)
+	}
+}
+
+func originRoot(rawURL string) (string, string, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", "", err
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", "", fmt.Errorf("missing host")
+	}
+	return u.Scheme + "://" + u.Host + "/", host, nil
+}
+
+// navigateCapture loads url via document navigation and reads the document.
+// Prefer this over window.fetch — CF often 403s automated fetch after verify.
+func navigateCapture(ctx context.Context, targetURL string, deadline time.Time) (*browserFetchResult, error) {
+	var (
+		mu     sync.Mutex
+		status int64
+	)
+	chromedp.ListenTarget(ctx, func(ev interface{}) {
+		e, ok := ev.(*network.EventResponseReceived)
+		if !ok || e.Type != network.ResourceTypeDocument {
+			return
+		}
+		mu.Lock()
+		status = e.Response.Status
+		mu.Unlock()
+	})
+
+	if err := hideWebdriver(ctx); err != nil {
+		return nil, err
+	}
+	if err := chromedp.Navigate(targetURL).Do(ctx); err != nil {
+		return nil, err
+	}
+	if err := waitPageClear(ctx, deadline); err != nil {
+		return nil, fmt.Errorf("cloudflare challenge timed out after waiting")
+	}
+
+	mu.Lock()
+	st := int(status)
+	mu.Unlock()
+
+	fr, err := readDocumentResult(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	if looksLikeChallengeHTML(string(fr.Body)) {
+		return nil, fmt.Errorf("still challenged after navigation")
+	}
+	return fr, nil
+}
+
 // cfBrowser keeps one headed Chrome process alive so clearance survives polls.
 type cfBrowser struct {
 	mu            sync.Mutex
 	allocCancel   context.CancelFunc
 	browserCtx    context.Context
 	browserCancel context.CancelFunc
-	tabs          map[string]context.Context    // host -> parked tab
-	tabCancels    map[string]context.CancelFunc // host -> cancel
+	tabs          map[string]context.Context
+	tabCancels    map[string]context.CancelFunc
 }
 
 var appCFBrowser = cfBrowser{
@@ -278,19 +370,7 @@ func (b *cfBrowser) ensureLocked() error {
 	}
 	b.resetLocked()
 
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.UserDataDir(chromeProfileDir()),
-		chromedp.Flag("headless", false),
-		chromedp.Flag("disable-blink-features", "AutomationControlled"),
-		chromedp.UserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"),
-		chromedp.Flag("no-first-run", true),
-		chromedp.Flag("no-default-browser-check", true),
-	)
-	if u := appSettings.get().proxyURLParsed(); u != nil {
-		opts = append(opts, chromedp.ProxyServer(u.String()))
-	}
-
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), chromeAllocatorOpts()...)
 	browserCtx, browserCancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(chromedpErrorf("(browser)")))
 	if err := chromedp.Run(browserCtx); err != nil {
 		allocCancel()
@@ -336,7 +416,11 @@ func (b *cfBrowser) ensureHostTabLocked(host, origin string) (context.Context, e
 	b.dropTabLocked(host)
 
 	tabCtx, tabCancel := chromedp.NewContext(b.browserCtx)
-	if err := chromedp.Run(tabCtx, network.Enable(), chromedp.Navigate(origin)); err != nil {
+	if err := chromedp.Run(tabCtx,
+		network.Enable(),
+		chromedp.ActionFunc(hideWebdriver),
+		chromedp.Navigate(origin),
+	); err != nil {
 		tabCancel()
 		return nil, err
 	}
@@ -345,8 +429,8 @@ func (b *cfBrowser) ensureHostTabLocked(host, origin string) (context.Context, e
 	return tabCtx, nil
 }
 
-// fetchInPersistentChrome uses a long-lived headed Chrome. Prefers silent
-// same-origin fetch from a parked tab; only navigates (and prompts) when CF blocks.
+// fetchInPersistentChrome navigates for the feed body (no window.fetch).
+// Human prompt only while the document still shows a CF challenge.
 func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar, state *challengeState) (*browserFetchResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -368,14 +452,26 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 		return nil, err
 	}
 
-	// Silent path: reuse clearance via fetch() without Navigate (no window flash).
-	if clear, _ := pageLooksClear(tabCtx); clear {
-		fr, ferr := fetchURLInBrowser(tabCtx, targetURL)
-		if ferr == nil && fr != nil && !looksLikeChallengeHTML(string(fr.Body)) && fr.StatusCode != 403 {
-			syncCookies(tabCtx, jar, targetURL)
-			appLogs.Emit("info", "proxy", "Cloudflare: silent Chrome fetch (no prompt)")
+	runCtx, timeoutCancel := context.WithTimeout(tabCtx, waitFor)
+	defer timeoutCancel()
+
+	// Probe without declaring human challenge yet: Navigate may auto-pass with cookies.
+	challenged := false
+	if clear, _ := pageLooksClear(runCtx); !clear {
+		challenged = true
+	}
+
+	// Quick silent attempt: navigate to feed; if cookies still valid, no UI prompt.
+	if !challenged {
+		appLogs.Emit("info", "proxy", "Cloudflare: silent Navigate capture "+targetURL)
+		fr, err := navigateCapture(runCtx, targetURL, time.Now().Add(45*time.Second))
+		if err == nil && fr != nil && !looksLikeChallengeHTML(string(fr.Body)) {
+			syncCookies(runCtx, jar, targetURL)
+			_ = chromedp.Navigate(origin).Do(runCtx)
+			appLogs.Emit("info", "proxy", "Cloudflare: silent capture OK · status="+fmt.Sprintf("%d", fr.StatusCode))
 			return fr, nil
 		}
+		challenged = true
 	}
 
 	if state != nil {
@@ -383,43 +479,22 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 	}
 	appLogs.Emit("info", "proxy", "Cloudflare: need human verify · "+targetURL)
 
-	runCtx, timeoutCancel := context.WithTimeout(tabCtx, waitFor)
-	defer timeoutCancel()
-
 	var result *browserFetchResult
-	err = chromedp.Run(runCtx,
-		chromedp.Navigate(targetURL),
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			if err := waitPageClear(ctx, deadline); err != nil {
-				return fmt.Errorf("cloudflare challenge timed out after %s", waitFor)
-			}
-			syncCookies(ctx, jar, targetURL)
-
-			for time.Now().Before(deadline) {
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				default:
-				}
-				fr, err := fetchURLInBrowser(ctx, targetURL)
-				if err != nil {
-					time.Sleep(time.Second)
-					continue
-				}
-				if looksLikeChallengeHTML(string(fr.Body)) || fr.StatusCode == 403 {
-					time.Sleep(time.Second)
-					continue
-				}
-				result = fr
-				appLogs.Emit("info", "proxy", "Cloudflare: human verification completed")
-				// Park tab on origin so later polls can silent-fetch.
-				_ = chromedp.Navigate(origin).Do(ctx)
-				_ = waitPageClear(ctx, time.Now().Add(30*time.Second))
-				return nil
-			}
-			return fmt.Errorf("cloudflare challenge timed out after %s", waitFor)
-		}),
-	)
+	err = chromedp.Run(runCtx, chromedp.ActionFunc(func(ctx context.Context) error {
+		fr, err := navigateCapture(ctx, targetURL, deadline)
+		if err != nil {
+			return err
+		}
+		if looksLikeChallengeHTML(string(fr.Body)) {
+			return fmt.Errorf("cloudflare challenge persisted")
+		}
+		syncCookies(ctx, jar, targetURL)
+		result = fr
+		appLogs.Emit("info", "proxy", "Cloudflare: human verification completed · status="+fmt.Sprintf("%d", fr.StatusCode))
+		_ = chromedp.Navigate(origin).Do(ctx)
+		_ = waitPageClear(ctx, time.Now().Add(30*time.Second))
+		return nil
+	}))
 
 	if state != nil {
 		if err != nil {
@@ -443,19 +518,7 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 	if state != nil {
 		state.begin(targetURL)
 	}
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.UserDataDir(chromeProfileDir()),
-		chromedp.Flag("headless", false),
-		chromedp.Flag("disable-blink-features", "AutomationControlled"),
-		chromedp.UserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"),
-		chromedp.Flag("no-first-run", true),
-		chromedp.Flag("no-default-browser-check", true),
-	)
-	if u := appSettings.get().proxyURLParsed(); u != nil {
-		opts = append(opts, chromedp.ProxyServer(u.String()))
-	}
-
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), chromeAllocatorOpts()...)
 	defer allocCancel()
 	taskCtx, taskCancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(chromedpErrorf(targetURL)))
 	defer taskCancel()
@@ -464,6 +527,7 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 
 	err := chromedp.Run(taskCtx,
 		network.Enable(),
+		chromedp.ActionFunc(hideWebdriver),
 		chromedp.Navigate(targetURL),
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			deadline := time.Now().Add(5 * time.Minute)
