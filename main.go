@@ -200,7 +200,7 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml, */*")
+	req.Header.Set("Accept", rssAcceptHeader)
 
 	resp, err := client.Do(req)
 	if err != nil {

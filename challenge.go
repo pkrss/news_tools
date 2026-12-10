@@ -21,6 +21,20 @@ import (
 
 const chromeFeedCacheTTL = 30 * time.Minute
 
+// Prefer RSS/Atom over HTML for content-negotiating URLs (e.g. same path returns
+// HTML in a browser, feed XML when Accept asks for rss/atom/xml).
+const rssAcceptHeader = "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"
+
+func setRSSAcceptHeaders(ctx context.Context) error {
+	return network.SetExtraHTTPHeaders(network.Headers{
+		"Accept": rssAcceptHeader,
+	}).Do(ctx)
+}
+
+func clearExtraHTTPHeaders(ctx context.Context) error {
+	return network.SetExtraHTTPHeaders(network.Headers{}).Do(ctx)
+}
+
 func chromeProfileDir() string {
 	dir := filepath.Join(dataDir(), "chrome-cf-profile")
 	_ = os.MkdirAll(dir, 0o755)
@@ -328,6 +342,13 @@ func navigateCapture(ctx context.Context, targetURL string, deadline time.Time) 
 	if err := hideWebdriver(ctx); err != nil {
 		return nil, err
 	}
+	// Chrome document navigation defaults to Accept: text/html; override so
+	// content-negotiating feed URLs return RSS/XML instead of an HTML page.
+	if err := setRSSAcceptHeaders(ctx); err != nil {
+		return nil, err
+	}
+	defer func() { _ = clearExtraHTTPHeaders(ctx) }()
+
 	if err := chromedp.Navigate(targetURL).Do(ctx); err != nil {
 		return nil, err
 	}
@@ -528,6 +549,7 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 	err := chromedp.Run(taskCtx,
 		network.Enable(),
 		chromedp.ActionFunc(hideWebdriver),
+		chromedp.ActionFunc(setRSSAcceptHeaders),
 		chromedp.Navigate(targetURL),
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			deadline := time.Now().Add(5 * time.Minute)
@@ -535,6 +557,7 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 				return fmt.Errorf("cloudflare challenge timed out after 5 minutes")
 			}
 			syncCookies(ctx, jar, targetURL)
+			_ = clearExtraHTTPHeaders(ctx)
 			return nil
 		}),
 	)
