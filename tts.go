@@ -25,6 +25,8 @@ const (
 	defaultTTSRate  = 1.0
 	piperModelsRel  = "piper"
 	piperBinName    = "piper"
+	kokoroModelsRel = "kokoro"
+	sherpaTTSBin    = "sherpa-onnx-offline-tts"
 )
 
 type ttsRequest struct {
@@ -509,7 +511,73 @@ func listEngines() []ttsEngineInfo {
 		CanAudio: true, CanSpeak: false, Recommended: true,
 		Install: piperInstall, Hint: piperHint,
 	})
+
+	kokoroDir := kokoroModelsDir()
+	sherpa := lookPath(sherpaTTSBin)
+	if sherpa == "" {
+		cand := filepath.Join(dataDir(), "bin", sherpaTTSBin)
+		if fileExists(cand) {
+			sherpa = cand
+		}
+	}
+	kokoroReady := sherpa != "" && kokoroModelReady(kokoroDir)
+	out = append(out, ttsEngineInfo{
+		ID: "sherpa-kokoro", Label: "Sherpa-onnx / Kokoro", Installed: kokoroReady,
+		CanAudio: false, CanSpeak: false, Recommended: false,
+		Install: sherpaKokoroInstallHints(kokoroDir),
+		Hint:    "Higher-quality neural TTS (zh+en). Install sherpa-onnx CLI + Kokoro model; see control panel commands.",
+	})
 	return out
+}
+
+func kokoroModelsDir() string {
+	return filepath.Join(dataDir(), kokoroModelsRel)
+}
+
+func kokoroModelReady(dir string) bool {
+	// Accept any extracted kokoro-* folder with model.onnx
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "kokoro-") {
+			continue
+		}
+		if fileExists(filepath.Join(dir, e.Name(), "model.onnx")) {
+			return true
+		}
+	}
+	return false
+}
+
+func sherpaKokoroInstallHints(kokoroDir string) []string {
+	base := "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
+	model := "kokoro-multi-lang-v1_0.tar.bz2" // zh+en, ~340MB
+	hints := []string{
+		"python3 -m pip install -U sherpa-onnx sherpa-onnx-bin",
+		"# CN mirror if PyPI/HF is slow:",
+		"# python3 -m pip install -U sherpa_onnx_bin sherpa_onnx_core sherpa_onnx --no-index -f https://k2-fsa.github.io/sherpa/onnx/cpu-cn.html",
+		"mkdir -p " + kokoroDir,
+		"cd " + kokoroDir,
+		"curl -L -O " + base + "/" + model,
+		"tar xf " + model,
+		"# Docs: https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html",
+		"# Smaller EN-only: kokoro-en-v0_19.tar.bz2 · int8 multi: kokoro-int8-multi-lang-v1_1.tar.bz2",
+	}
+	if runtime.GOOS == "windows" {
+		hints = []string{
+			"python -m pip install -U sherpa-onnx sherpa-onnx-bin",
+			"# CN mirror if PyPI/HF is slow:",
+			"# python -m pip install -U sherpa_onnx_bin sherpa_onnx_core sherpa_onnx --no-index -f https://k2-fsa.github.io/sherpa/onnx/cpu-cn.html",
+			"mkdir " + kokoroDir,
+			"cd /d " + kokoroDir,
+			"curl -L -O " + base + "/" + model,
+			"tar xf " + model,
+			"# Docs: https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html",
+		}
+	}
+	return hints
 }
 
 func preferredAudioEngine() string {
@@ -1147,14 +1215,15 @@ func handleTTSVoices(w http.ResponseWriter, r *http.Request) {
 
 func handleTTSEngines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"os":             runtime.GOOS,
-		"engines":        listEngines(),
-		"audioEngine":    preferredAudioEngine(),
-		"speakControls":  preferredSpeakControls(),
-		"piperModelsDir": piperModelsDir(),
-		"models":         curatedPiperModels,
-		"installedPiper": listPiperVoices(),
-		"newsUrl":        newsEndpointURL("/tts", "text={text}&lang={lang}"),
+		"os":              runtime.GOOS,
+		"engines":         listEngines(),
+		"audioEngine":     preferredAudioEngine(),
+		"speakControls":   preferredSpeakControls(),
+		"piperModelsDir":  piperModelsDir(),
+		"kokoroModelsDir": kokoroModelsDir(),
+		"models":          curatedPiperModels,
+		"installedPiper":  listPiperVoices(),
+		"newsUrl":         newsEndpointURL("/tts", "text={text}&lang={lang}"),
 	})
 }
 

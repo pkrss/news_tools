@@ -700,7 +700,7 @@
 
     <details class="fold" open>
       <summary>TTS engines</summary>
-      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper).</p>
+      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper). Sherpa-onnx/Kokoro install hints are listed below.</p>
       <div class="engine-list" id="engineList"></div>
       <p class="hint" id="audioEngineHint"></p>
       <div class="actions">
@@ -737,6 +737,12 @@
       <p class="hint">Optional neural voices. Install the Piper binary first, then download a model into <code id="piperDir">~/.local/share/pkrss-helper/piper</code>.</p>
       <div id="modelList"></div>
       <p class="hint" style="margin-top:0.75rem">Also see <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">rhasspy/piper</a> and voice packs on Hugging Face.</p>
+    </details>
+
+    <details class="fold" open>
+      <summary>Sherpa-onnx / Kokoro</summary>
+      <p class="hint">Higher-quality offline neural TTS (Chinese + English). Install the CLI via pip, then unpack a Kokoro model into <code id="kokoroDir">~/.local/share/pkrss-helper/kokoro</code>. Use <strong>Copy install</strong> on the Sherpa-onnx / Kokoro engine card above.</p>
+      <p class="hint" style="margin-top:0.75rem">Recommended model: <code>kokoro-multi-lang-v1_0</code> (~340MB). Docs: <a href="https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html" target="_blank" rel="noopener">Kokoro models</a> · <a href="https://k2-fsa.github.io/sherpa/onnx/python/install.html" target="_blank" rel="noopener">sherpa-onnx install</a>.</p>
     </details>
     </div>
 
@@ -1133,7 +1139,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiHost, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #kokoroDir, #argosVenv, #apiHost, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
       );
     }
 
@@ -1610,6 +1616,7 @@
       const ae = data.audioEngine || "(none)";
       $("audioEngineHint").textContent = `Active audio engine: ${ae}. OS: ${data.os || "?"}`;
       if (data.piperModelsDir) $("piperDir").textContent = data.piperModelsDir;
+      if (data.kokoroModelsDir && $("kokoroDir")) $("kokoroDir").textContent = data.kokoroModelsDir;
       if (data.newsUrl) $("newsTtsUrl").value = data.newsUrl;
 
       const installed = new Set((data.installedPiper || []).map((v) => v.id));
