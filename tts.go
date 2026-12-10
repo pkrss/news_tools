@@ -55,9 +55,9 @@ var (
 	speakLooping bool
 	speakGen     uint64
 
-	sapiVoicesMu    sync.Mutex
-	sapiVoicesCache []ttsVoiceInfo
-	sapiVoicesAt    time.Time
+	winVoicesMu    sync.Mutex
+	winVoicesCache []ttsVoiceInfo
+	winVoicesAt    time.Time
 )
 
 type ttsVoiceInfo struct {
@@ -160,50 +160,90 @@ func sapiRate(rate float64) int {
 	return psRate
 }
 
-func resolveSapiVoice(lang, want string) string {
-	want = strings.TrimSpace(want)
-	if want != "" && !strings.EqualFold(want, "default") {
-		return want
+func winrtSpeakingRate(rate float64) float64 {
+	// Windows.Media.SpeechSynthesis Options.SpeakingRate: typically 0.5–6.0.
+	if rate < 0.5 {
+		return 0.5
 	}
-	voices := listSapiVoices()
-	v := pickVoice(voices, lang, "")
-	if v.ID != "" {
-		return v.ID
+	if rate > 6 {
+		return 6
 	}
-	return "default"
+	return rate
 }
 
-func listSapiVoices() []ttsVoiceInfo {
+func psSingleQuoted(s string) string {
+	return strings.ReplaceAll(s, "'", "''")
+}
+
+func trimJSONPayload(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if i := strings.Index(raw, "["); i >= 0 {
+		return raw[i:]
+	}
+	if i := strings.Index(raw, "{"); i >= 0 {
+		return raw[i:]
+	}
+	return raw
+}
+
+func resolveWindowsVoice(lang, want string) ttsVoiceInfo {
+	voices := listWindowsVoices()
+	want = strings.TrimSpace(want)
+	if want != "" && !strings.EqualFold(want, "default") {
+		for _, v := range voices {
+			if strings.EqualFold(v.ID, want) {
+				return v
+			}
+		}
+	}
+	v := pickVoice(voices, lang, "")
+	if v.ID != "" {
+		return v
+	}
+	return ttsVoiceInfo{ID: "default", Lang: lang, Engine: "winrt", Label: "System default"}
+}
+
+// listWindowsVoices prefers WinRT voices (Settings → Speech), then classic SAPI Desktop voices.
+func listWindowsVoices() []ttsVoiceInfo {
 	if runtime.GOOS != "windows" {
 		return nil
 	}
-	sapiVoicesMu.Lock()
-	defer sapiVoicesMu.Unlock()
-	if time.Since(sapiVoicesAt) < 5*time.Minute && sapiVoicesCache != nil {
-		return sapiVoicesCache
+	winVoicesMu.Lock()
+	defer winVoicesMu.Unlock()
+	if time.Since(winVoicesAt) < 5*time.Minute && winVoicesCache != nil {
+		return winVoicesCache
 	}
-	script := `$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; @($s.GetInstalledVoices() | ForEach-Object { $v = $_.VoiceInfo; [PSCustomObject]@{ Name = $v.Name; Culture = $v.Culture.Name } }) | ConvertTo-Json -Compress`
-	// Use Output (stdout only): NonInteractive PowerShell may emit CLIXML on stderr.
+	script := `
+$ProgressPreference='SilentlyContinue'
+$rows = @()
+try {
+  $null = [Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media.SpeechSynthesis,ContentType=WindowsRuntime]
+  foreach ($v in [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices) {
+    $rows += [PSCustomObject]@{ Name = [string]$v.DisplayName; Culture = [string]$v.Language; Api = 'winrt' }
+  }
+} catch {}
+try {
+  Add-Type -AssemblyName System.Speech
+  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+  foreach ($iv in $s.GetInstalledVoices()) {
+    $v = $iv.VoiceInfo
+    $rows += [PSCustomObject]@{ Name = [string]$v.Name; Culture = [string]$v.Culture.Name; Api = 'sapi' }
+  }
+} catch {}
+$rows | ConvertTo-Json -Compress
+`
 	out, err := powershellEncoded(script).Output()
+	fallback := []ttsVoiceInfo{{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"}}
 	if err != nil {
-		sapiVoicesCache = []ttsVoiceInfo{{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"}}
-		sapiVoicesAt = time.Now()
-		return sapiVoicesCache
+		winVoicesCache = fallback
+		winVoicesAt = time.Now().Add(-4 * time.Minute)
+		return winVoicesCache
 	}
-	raw := strings.TrimSpace(string(out))
-	if i := strings.Index(raw, "["); i >= 0 {
-		raw = raw[i:]
-	} else if i := strings.Index(raw, "{"); i >= 0 {
-		raw = raw[i:]
-	}
-	if raw == "" {
-		sapiVoicesCache = []ttsVoiceInfo{{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"}}
-		sapiVoicesAt = time.Now()
-		return sapiVoicesCache
-	}
+	raw := trimJSONPayload(string(out))
 	type row struct {
 		Name    string `json:"Name"`
 		Culture string `json:"Culture"`
+		Api     string `json:"Api"`
 	}
 	var rows []row
 	if strings.HasPrefix(raw, "{") {
@@ -211,32 +251,114 @@ func listSapiVoices() []ttsVoiceInfo {
 		if json.Unmarshal([]byte(raw), &one) == nil && one.Name != "" {
 			rows = []row{one}
 		}
-	} else {
+	} else if raw != "" {
 		_ = json.Unmarshal([]byte(raw), &rows)
 	}
+	seen := map[string]bool{}
 	var voices []ttsVoiceInfo
 	for _, r := range rows {
 		name := strings.TrimSpace(r.Name)
-		if name == "" {
+		if name == "" || seen[strings.ToLower(name)] {
 			continue
 		}
+		seen[strings.ToLower(name)] = true
 		lang := strings.TrimSpace(r.Culture)
 		if lang == "" {
 			lang = "en-US"
 		}
+		api := strings.ToLower(strings.TrimSpace(r.Api))
+		if api != "winrt" {
+			api = "sapi"
+		}
+		label := name + " (" + lang + ")"
+		if api == "sapi" {
+			label += " · SAPI"
+		}
 		voices = append(voices, ttsVoiceInfo{
-			ID: name, Lang: lang, Label: name + " (" + lang + ")", Engine: "sapi",
+			ID: name, Lang: lang, Label: label, Engine: api,
 		})
 	}
 	if len(voices) == 0 {
-		voices = []ttsVoiceInfo{{ID: "default", Lang: "en-US", Label: "System default", Engine: "sapi"}}
-		sapiVoicesCache = voices
-		sapiVoicesAt = time.Now().Add(-4 * time.Minute) // retry soon on empty
-		return sapiVoicesCache
+		winVoicesCache = fallback
+		winVoicesAt = time.Now().Add(-4 * time.Minute)
+		return winVoicesCache
 	}
-	sapiVoicesCache = voices
-	sapiVoicesAt = time.Now()
-	return sapiVoicesCache
+	winVoicesCache = voices
+	winVoicesAt = time.Now()
+	return winVoicesCache
+}
+
+func winrtPSHelpers() string {
+	// Go raw strings cannot contain backticks; PowerShell needs IAsyncOperation`1.
+	return "$ProgressPreference='SilentlyContinue'\n" +
+		"Add-Type -AssemblyName System.Runtime.WindowsRuntime | Out-Null\n" +
+		"$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {\n" +
+		"  $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'\n" +
+		"} | Select-Object -First 1\n" +
+		"function Await-WinRT($op, [type]$t) {\n" +
+		"  $m = $asTask.MakeGenericMethod($t)\n" +
+		"  $task = $m.Invoke($null, @($op))\n" +
+		"  $null = $task.Wait()\n" +
+		"  $task.Result\n" +
+		"}\n" +
+		"$null = [Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media.SpeechSynthesis,ContentType=WindowsRuntime]\n"
+}
+
+func buildWinRTWavScript(text, voice, outPath string, rate float64) string {
+	sel := ""
+	if voice != "" && !strings.EqualFold(voice, "default") {
+		sel = fmt.Sprintf(`$v = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.DisplayName -eq '%s' } | Select-Object -First 1; if ($v) { $synth.Voice = $v }`, psSingleQuoted(voice))
+	}
+	return winrtPSHelpers() + fmt.Sprintf(`
+$synth = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::new()
+%s
+$synth.Options.SpeakingRate = %s
+$stream = Await-WinRT ($synth.SynthesizeTextToStreamAsync('%s')) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream])
+$net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
+$fs = [IO.File]::Create('%s')
+try { $net.CopyTo($fs) } finally { $fs.Dispose(); $net.Dispose(); $synth.Dispose() }
+`, sel, strconv.FormatFloat(winrtSpeakingRate(rate), 'f', 3, 64), psSingleQuoted(text), psSingleQuoted(outPath))
+}
+
+func buildWinRTSpeakScript(text, voice string, rate float64) string {
+	sel := ""
+	if voice != "" && !strings.EqualFold(voice, "default") {
+		sel = fmt.Sprintf(`$v = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.DisplayName -eq '%s' } | Select-Object -First 1; if ($v) { $synth.Voice = $v }`, psSingleQuoted(voice))
+	}
+	return winrtPSHelpers() + fmt.Sprintf(`
+$synth = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::new()
+%s
+$synth.Options.SpeakingRate = %s
+$stream = Await-WinRT ($synth.SynthesizeTextToStreamAsync('%s')) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream])
+$tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), ('pkrss-winrt-' + [guid]::NewGuid().ToString('n') + '.wav'))
+$net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
+$fs = [IO.File]::Create($tmp)
+try { $net.CopyTo($fs) } finally { $fs.Dispose(); $net.Dispose(); $synth.Dispose() }
+$player = New-Object System.Media.SoundPlayer $tmp
+try { $player.PlaySync() } finally { $player.Dispose(); Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+`, sel, strconv.FormatFloat(winrtSpeakingRate(rate), 'f', 3, 64), psSingleQuoted(text))
+}
+
+func buildSAPIWavScript(text, voice, outPath string, rate float64) string {
+	voiceLine := ""
+	if voice != "" && !strings.EqualFold(voice, "default") {
+		voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", psSingleQuoted(voice))
+	}
+	return fmt.Sprintf(
+		"$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.SetOutputToWaveFile('%s'); $s.Speak('%s'); $s.Dispose()",
+		sapiRate(rate), voiceLine, psSingleQuoted(outPath), psSingleQuoted(text),
+	)
+}
+
+func buildSAPISpeakScript(text, voice string, rate float64) string {
+	voiceLine := ""
+	if voice != "" && !strings.EqualFold(voice, "default") {
+		voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", psSingleQuoted(voice))
+	}
+	return fmt.Sprintf(
+		"$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.Speak('%s'); $s.Dispose()",
+		sapiRate(rate), voiceLine, psSingleQuoted(text),
+	)
 }
 
 func piperModelsDir() string {
@@ -346,9 +468,9 @@ func listEngines() []ttsEngineInfo {
 		})
 	case "windows":
 		out = append(out, ttsEngineInfo{
-			ID: "sapi", Label: "Windows SAPI", Installed: true,
+			ID: "sapi", Label: "Windows Speech", Installed: true,
 			CanAudio: true, CanSpeak: true, SpeakControls: []string{"rate"}, Recommended: true,
-			Hint: "Built into Windows (PowerShell System.Speech).",
+			Hint: "Uses Windows.Media.SpeechSynthesis (Settings → Speech voices) with classic SAPI fallback.",
 		})
 	default:
 		espeakInstall := aptInstallCmd("espeak-ng")
@@ -560,7 +682,7 @@ func listAllVoices() []ttsVoiceInfo {
 	out = append(out, listPiperVoices()...)
 	out = append(out, listEspeakVoices()...)
 	out = append(out, listSayVoices()...)
-	out = append(out, listSapiVoices()...)
+	out = append(out, listWindowsVoices()...)
 	return out
 }
 
@@ -738,23 +860,32 @@ func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoic
 		return b, vName, "say", readErr
 
 	case "sapi":
-		vName := resolveSapiVoice(lang, voice)
-		psRate := sapiRate(rate)
-		escaped := strings.ReplaceAll(text, "'", "''")
-		escapedPath := strings.ReplaceAll(outPath, `'`, `''`)
-		voiceLine := ""
-		if vName != "" && !strings.EqualFold(vName, "default") {
-			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(vName, "'", "''"))
+		v := resolveWindowsVoice(lang, voice)
+		vName := v.ID
+		api := v.Engine
+		if api != "sapi" {
+			api = "winrt"
 		}
-		script := fmt.Sprintf(
-			"$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.SetOutputToWaveFile('%s'); $s.Speak('%s'); $s.Dispose()",
-			psRate, voiceLine, escapedPath, escaped,
-		)
+		var script string
+		if api == "sapi" {
+			script = buildSAPIWavScript(text, vName, outPath, rate)
+		} else {
+			script = buildWinRTWavScript(text, vName, outPath, rate)
+		}
 		if out, runErr := powershellEncoded(script).CombinedOutput(); runErr != nil {
+			// WinRT voice missing / failed → try classic SAPI once.
+			if api == "winrt" {
+				fb := buildSAPIWavScript(text, "", outPath, rate)
+				if _, err2 := powershellEncoded(fb).CombinedOutput(); err2 == nil {
+					b, readErr := os.ReadFile(outPath)
+					return b, vName, "sapi", readErr
+				}
+				return nil, vName, "winrt", fmt.Errorf("winrt: %v (%s)", runErr, strings.TrimSpace(string(out)))
+			}
 			return nil, vName, "sapi", fmt.Errorf("sapi: %v (%s)", runErr, strings.TrimSpace(string(out)))
 		}
 		b, readErr := os.ReadFile(outPath)
-		return b, vName, "sapi", readErr
+		return b, vName, api, readErr
 	}
 	return nil, "", eng, fmt.Errorf("unsupported engine %s", eng)
 }
@@ -786,18 +917,11 @@ func buildSpeakCmd(text, lang, voice string, rate float64) (*exec.Cmd, error) {
 		return exec.Command("say", args...), nil
 
 	case "windows":
-		vName := resolveSapiVoice(lang, voice)
-		escaped := strings.ReplaceAll(text, "'", "''")
-		psRate := sapiRate(rate)
-		voiceLine := ""
-		if vName != "" && !strings.EqualFold(vName, "default") {
-			voiceLine = fmt.Sprintf("$s.SelectVoice('%s'); ", strings.ReplaceAll(vName, "'", "''"))
+		v := resolveWindowsVoice(lang, voice)
+		if v.Engine == "sapi" {
+			return powershellEncoded(buildSAPISpeakScript(text, v.ID, rate)), nil
 		}
-		script := fmt.Sprintf(
-			"$ProgressPreference='SilentlyContinue'; Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = %d; %s$s.Speak('%s'); $s.Dispose()",
-			psRate, voiceLine, escaped,
-		)
-		return powershellEncoded(script), nil
+		return powershellEncoded(buildWinRTSpeakScript(text, v.ID, rate)), nil
 
 	default:
 		if bin := lookPath("espeak-ng", "espeak"); bin != "" {

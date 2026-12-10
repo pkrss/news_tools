@@ -44,7 +44,7 @@ sudo apt-get update && sudo apt-get install -y espeak-ng
 ```
 
 - macOS: built-in `say` (no install)
-- Windows: built-in SAPI (no install)
+- Windows: built-in Speech API (Settings → Speech / WinRT, SAPI fallback; no install)
 - Optional neural voices: install [Piper](https://github.com/rhasspy/piper/releases), then download a model from the control panel
 
 The control panel at `/` also shows engine status and copyable install commands.
