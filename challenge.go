@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
@@ -14,10 +15,11 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
 
-var chromeProfileMu sync.Mutex
+const chromeFeedCacheTTL = 10 * time.Minute
 
 func chromeProfileDir() string {
 	dir := filepath.Join(dataDir(), "chrome-cf-profile")
@@ -84,6 +86,70 @@ type browserFetchResult struct {
 	StatusCode  int
 }
 
+type cachedFeed struct {
+	Body        []byte
+	ContentType string
+	StatusCode  int
+	Until       time.Time
+}
+
+var (
+	feedCacheMu sync.Mutex
+	feedCache   = map[string]cachedFeed{}
+
+	chromeHostsMu sync.Mutex
+	chromeHosts   = map[string]struct{}{}
+)
+
+func getCachedFeed(rawURL string) *browserFetchResult {
+	feedCacheMu.Lock()
+	defer feedCacheMu.Unlock()
+	c, ok := feedCache[rawURL]
+	if !ok || time.Now().After(c.Until) {
+		if ok {
+			delete(feedCache, rawURL)
+		}
+		return nil
+	}
+	return &browserFetchResult{
+		Body:        append([]byte(nil), c.Body...),
+		ContentType: c.ContentType,
+		StatusCode:  c.StatusCode,
+	}
+}
+
+func putCachedFeed(rawURL string, r *browserFetchResult) {
+	if r == nil || len(r.Body) == 0 {
+		return
+	}
+	feedCacheMu.Lock()
+	defer feedCacheMu.Unlock()
+	feedCache[rawURL] = cachedFeed{
+		Body:        append([]byte(nil), r.Body...),
+		ContentType: r.ContentType,
+		StatusCode:  r.StatusCode,
+		Until:       time.Now().Add(chromeFeedCacheTTL),
+	}
+}
+
+func markChromeHost(host string) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return
+	}
+	chromeHostsMu.Lock()
+	chromeHosts[host] = struct{}{}
+	chromeHostsMu.Unlock()
+}
+
+func isChromeHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	chromeHostsMu.Lock()
+	_, ok := chromeHosts[host]
+	chromeHostsMu.Unlock()
+	return ok
+}
+
 func fetchURLInBrowser(ctx context.Context, pageURL string) (*browserFetchResult, error) {
 	var raw string
 	js := fmt.Sprintf(`(async () => {
@@ -119,25 +185,6 @@ func fetchURLInBrowser(ctx context.Context, pageURL string) (*browserFetchResult
 	}, nil
 }
 
-func chromeAllocatorOpts(headless bool) []chromedp.ExecAllocatorOption {
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.UserDataDir(chromeProfileDir()),
-		chromedp.Flag("disable-blink-features", "AutomationControlled"),
-		chromedp.UserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"),
-		chromedp.Flag("no-first-run", true),
-		chromedp.Flag("no-default-browser-check", true),
-	)
-	if headless {
-		opts = append(opts, chromedp.Flag("headless", "new"))
-	} else {
-		opts = append(opts, chromedp.Flag("headless", false))
-	}
-	if u := appSettings.get().proxyURLParsed(); u != nil {
-		opts = append(opts, chromedp.ProxyServer(u.String()))
-	}
-	return opts
-}
-
 func chromedpErrorf(targetURL string) func(string, ...any) {
 	return func(format string, args ...any) {
 		msg := fmt.Sprintf(format, args...)
@@ -148,32 +195,95 @@ func chromedpErrorf(targetURL string) func(string, ...any) {
 	}
 }
 
-// runChromeFetch navigates in Chrome (optional headed human wait), copies cookies
-// to jar, and optionally returns a same-session fetch of targetURL.
-// headless+shortTimeout is used to reuse a persisted profile without UI.
-func runChromeFetch(parent context.Context, targetURL string, jar http.CookieJar, state *challengeState, headless, fetchInBrowser bool, waitFor time.Duration) (*browserFetchResult, error) {
-	chromeProfileMu.Lock()
-	defer chromeProfileMu.Unlock()
+// cfBrowser keeps one headed Chrome process alive so clearance survives polls.
+type cfBrowser struct {
+	mu            sync.Mutex
+	allocCancel   context.CancelFunc
+	browserCtx    context.Context
+	browserCancel context.CancelFunc
+}
 
-	if state != nil && !headless {
-		state.begin(targetURL)
+var appCFBrowser cfBrowser
+
+func (b *cfBrowser) ensureLocked() error {
+	if b.browserCtx != nil && b.browserCtx.Err() == nil {
+		return nil
+	}
+	b.resetLocked()
+
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.UserDataDir(chromeProfileDir()),
+		chromedp.Flag("headless", false),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		chromedp.UserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"),
+		chromedp.Flag("no-first-run", true),
+		chromedp.Flag("no-default-browser-check", true),
+	)
+	if u := appSettings.get().proxyURLParsed(); u != nil {
+		opts = append(opts, chromedp.ProxyServer(u.String()))
 	}
 
-	allocCtx, allocCancel := chromedp.NewExecAllocator(parent, chromeAllocatorOpts(headless)...)
-	defer allocCancel()
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	browserCtx, browserCancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(chromedpErrorf("(browser)")))
+	if err := chromedp.Run(browserCtx); err != nil {
+		allocCancel()
+		browserCancel()
+		return fmt.Errorf("start chrome: %w", err)
+	}
+	b.allocCancel = allocCancel
+	b.browserCtx = browserCtx
+	b.browserCancel = browserCancel
+	appLogs.Emit("info", "proxy", "Cloudflare: started persistent Chrome session")
+	return nil
+}
 
-	taskCtx, taskCancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(chromedpErrorf(targetURL)))
-	defer taskCancel()
+func (b *cfBrowser) resetLocked() {
+	if b.browserCancel != nil {
+		b.browserCancel()
+	}
+	if b.allocCancel != nil {
+		b.allocCancel()
+	}
+	b.browserCtx = nil
+	b.browserCancel = nil
+	b.allocCancel = nil
+}
 
-	taskCtx, timeoutCancel := context.WithTimeout(taskCtx, waitFor)
+func closeTab(ctx context.Context) {
+	t := chromedp.FromContext(ctx)
+	if t == nil || t.Target == nil {
+		return
+	}
+	_ = target.CloseTarget(t.Target.TargetID).Do(ctx)
+}
+
+// fetchInPersistentChrome uses a long-lived headed Chrome. Independent of the
+// HTTP request context so client timeouts do not abort verification.
+func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar, state *challengeState) (*browserFetchResult, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if err := b.ensureLocked(); err != nil {
+		return nil, err
+	}
+
+	tabCtx, tabCancel := chromedp.NewContext(b.browserCtx, chromedp.WithErrorf(chromedpErrorf(targetURL)))
+	defer tabCancel()
+
+	waitFor := 5 * time.Minute
+	if state != nil {
+		state.begin(targetURL)
+	}
+	tabCtx, timeoutCancel := context.WithTimeout(tabCtx, waitFor)
 	defer timeoutCancel()
 
 	var result *browserFetchResult
-	err := chromedp.Run(taskCtx,
+	err := chromedp.Run(tabCtx,
 		network.Enable(),
 		chromedp.Navigate(targetURL),
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			deadline := time.Now().Add(waitFor)
+			challenged := false
 			for time.Now().Before(deadline) {
 				select {
 				case <-ctx.Done():
@@ -187,6 +297,7 @@ func runChromeFetch(parent context.Context, targetURL string, jar http.CookieJar
 					continue
 				}
 				if body == "" || looksLikeChallengeHTML(body) {
+					challenged = true
 					time.Sleep(time.Second)
 					continue
 				}
@@ -196,12 +307,7 @@ func runChromeFetch(parent context.Context, targetURL string, jar http.CookieJar
 					return err
 				}
 				if jar != nil {
-					if err := applyCookiesToJar(jar, targetURL, cks); err != nil {
-						return err
-					}
-				}
-				if !fetchInBrowser {
-					return nil
+					_ = applyCookiesToJar(jar, targetURL, cks)
 				}
 
 				fr, err := fetchURLInBrowser(ctx, targetURL)
@@ -209,21 +315,25 @@ func runChromeFetch(parent context.Context, targetURL string, jar http.CookieJar
 					time.Sleep(time.Second)
 					continue
 				}
-				// DOM may clear before clearance is usable; keep waiting.
 				if looksLikeChallengeHTML(string(fr.Body)) || fr.StatusCode == 403 {
+					challenged = true
 					time.Sleep(time.Second)
 					continue
+				}
+				if challenged {
+					appLogs.Emit("info", "proxy", "Cloudflare: human verification completed")
+				} else {
+					appLogs.Emit("info", "proxy", "Cloudflare: reused persistent Chrome (no prompt)")
 				}
 				result = fr
 				return nil
 			}
-			if headless {
-				return fmt.Errorf("chrome profile still challenged")
-			}
 			return fmt.Errorf("cloudflare challenge timed out after %s", waitFor)
 		}),
 	)
-	if state != nil && !headless {
+	closeTab(tabCtx)
+
+	if state != nil {
 		if err != nil {
 			state.end(err.Error())
 		} else {
@@ -231,32 +341,116 @@ func runChromeFetch(parent context.Context, targetURL string, jar http.CookieJar
 		}
 	}
 	if err != nil {
+		if b.browserCtx != nil && b.browserCtx.Err() != nil {
+			b.resetLocked()
+		}
 		return nil, err
 	}
 	return result, nil
 }
 
-// resolveCloudflareChallenge tries a silent Chrome profile reuse first when
-// fetchInBrowser is set, then falls back to a visible human verification window.
-func resolveCloudflareChallenge(parent context.Context, targetURL string, jar http.CookieJar, state *challengeState, fetchInBrowser bool) (*browserFetchResult, error) {
-	if fetchInBrowser {
-		appLogs.Emit("info", "proxy", "Cloudflare: trying saved Chrome profile (headless): "+targetURL)
-		res, err := runChromeFetch(parent, targetURL, jar, nil, true, true, 25*time.Second)
-		if err == nil && res != nil {
-			appLogs.Emit("info", "proxy", "Cloudflare: reused Chrome profile, no human prompt")
-			return res, nil
-		}
-		if err != nil {
-			appLogs.Emit("info", "proxy", "Cloudflare: profile reuse failed ("+err.Error()+"), opening browser")
-		}
-	} else {
-		appLogs.Emit("warn", "proxy", "Cloudflare challenge — opening browser: "+targetURL)
+// oneShotChrome opens a one-off Chrome window and copies cookies into jar.
+func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) error {
+	if state != nil {
+		state.begin(targetURL)
+	}
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.UserDataDir(chromeProfileDir()),
+		chromedp.Flag("headless", false),
+		chromedp.Flag("disable-blink-features", "AutomationControlled"),
+		chromedp.UserAgent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"),
+		chromedp.Flag("no-first-run", true),
+		chromedp.Flag("no-default-browser-check", true),
+	)
+	if u := appSettings.get().proxyURLParsed(); u != nil {
+		opts = append(opts, chromedp.ProxyServer(u.String()))
 	}
 
-	if fetchInBrowser {
-		appLogs.Emit("warn", "proxy", "Cloudflare challenge — opening browser: "+targetURL)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	defer allocCancel()
+	taskCtx, taskCancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(chromedpErrorf(targetURL)))
+	defer taskCancel()
+	taskCtx, timeoutCancel := context.WithTimeout(taskCtx, 5*time.Minute)
+	defer timeoutCancel()
+
+	err := chromedp.Run(taskCtx,
+		network.Enable(),
+		chromedp.Navigate(targetURL),
+		chromedp.ActionFunc(func(ctx context.Context) error {
+			deadline := time.Now().Add(5 * time.Minute)
+			for time.Now().Before(deadline) {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				default:
+				}
+				var body string
+				if err := chromedp.Evaluate(`document.documentElement ? document.documentElement.outerHTML : ""`, &body).Do(ctx); err != nil {
+					time.Sleep(500 * time.Millisecond)
+					continue
+				}
+				if body == "" || looksLikeChallengeHTML(body) {
+					time.Sleep(time.Second)
+					continue
+				}
+				cks, err := network.GetCookies().Do(ctx)
+				if err != nil {
+					return err
+				}
+				if jar != nil {
+					return applyCookiesToJar(jar, targetURL, cks)
+				}
+				return nil
+			}
+			return fmt.Errorf("cloudflare challenge timed out after 5 minutes")
+		}),
+	)
+	if state != nil {
+		if err != nil {
+			state.end(err.Error())
+		} else {
+			state.end("")
+		}
 	}
-	return runChromeFetch(parent, targetURL, jar, state, false, fetchInBrowser, 5*time.Minute)
+	return err
+}
+
+// resolveCloudflareChallenge prefers persistent Chrome + feed cache when
+// fetchInBrowser is set. Never binds to the HTTP request context.
+func resolveCloudflareChallenge(targetURL string, jar http.CookieJar, state *challengeState, fetchInBrowser bool) (*browserFetchResult, error) {
+	if fetchInBrowser {
+		if cached := getCachedFeed(targetURL); cached != nil {
+			appLogs.Emit("info", "proxy", "Cloudflare: serving cached feed")
+			return cached, nil
+		}
+		appLogs.Emit("info", "proxy", "Cloudflare: persistent Chrome fetch "+targetURL)
+		res, err := appCFBrowser.fetchInPersistentChrome(targetURL, jar, state)
+		if err != nil {
+			return nil, err
+		}
+		putCachedFeed(targetURL, res)
+		if u, err := url.Parse(targetURL); err == nil {
+			markChromeHost(u.Hostname())
+		}
+		return res, nil
+	}
+
+	appLogs.Emit("warn", "proxy", "Cloudflare challenge — opening browser: "+targetURL)
+	if err := oneShotChrome(targetURL, jar, state); err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+func isClientCancel(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "context canceled") || strings.Contains(msg, "context deadline")
 }
 
 func newCookieJar() http.CookieJar {

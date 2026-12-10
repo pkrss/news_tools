@@ -372,6 +372,36 @@ func (st *settingsStore) addCorsBlockHumanFail(host string) bool {
 	return true
 }
 
+// clearCorsTempBlocksForHost removes timed blocks for host (e.g. after successful CF fetch).
+func (st *settingsStore) clearCorsTempBlocksForHost(host string) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.s.CorsBlockHumanFailList = removeTempBlock(st.s.CorsBlockHumanFailList, host)
+	st.s.CorsBlockServerErrorList = removeTempBlock(st.s.CorsBlockServerErrorList, host)
+	st.s = normalizeSettings(st.s)
+	saveSettingsToDisk(st.s)
+}
+
+func removeTempBlock(list []CorsTempBlock, host string) []CorsTempBlock {
+	if len(list) == 0 {
+		return nil
+	}
+	out := list[:0]
+	for _, b := range list {
+		if b.Host != host {
+			out = append(out, b)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (s Settings) summary() string {
 	parts := []string{
 		"apiPrefix=" + s.APIPrefix,

@@ -89,6 +89,25 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func writeRSSBody(w http.ResponseWriter, statusCode int, contentType string, body []byte, host string) {
+	if statusCode == 0 {
+		statusCode = http.StatusOK
+	}
+	if isCorsBlockServerStatus(statusCode) {
+		if appSettings.addCorsBlockServerError(host) {
+			appLogs.Emit("warn", "proxy", "temp block server_error "+strconv.Itoa(statusCode)+": "+host)
+		}
+	}
+	appLogs.Emit("info", "proxy", "RSS "+strconv.Itoa(statusCode)+" · "+strconv.Itoa(len(body))+" bytes · "+host)
+	if contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	} else {
+		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	}
+	w.WriteHeader(statusCode)
+	_, _ = w.Write(body)
+}
+
 func handleRSS(w http.ResponseWriter, r *http.Request) {
 	rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
 	if rawURL == "" {
@@ -118,18 +137,54 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
+	fetchInChrome := s.ChromeFetchAfterChallenge
+	// Cached Chrome feed bypasses temp blocks and Go HTTP.
+	if fetchInChrome {
+		if cached := getCachedFeed(parsed.String()); cached != nil {
+			appLogs.Emit("info", "proxy", "RSS cache hit · "+parsed.Host)
+			writeRSSBody(w, cached.StatusCode, cached.ContentType, cached.Body, host)
+			return
+		}
+	}
+
 	if blocked, reason := s.corsTempBlocked(host); blocked {
-		appLogs.Emit("warn", "proxy", "RSS blocked by temp "+reason+": "+host)
-		writeJSON(w, http.StatusForbidden, map[string]any{
-			"error":   "host_temp_blocked",
-			"message": "URL host temporarily blocked (" + reason + ")",
-			"host":    host,
-			"reason":  reason,
-		})
-		return
+		// Allow another Chrome attempt for hosts that already need CF (block was often from client timeout).
+		if !(fetchInChrome && s.HumanInteract && (isChromeHost(host) || reason == "human_fail")) {
+			appLogs.Emit("warn", "proxy", "RSS blocked by temp "+reason+": "+host)
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error":   "host_temp_blocked",
+				"message": "URL host temporarily blocked (" + reason + ")",
+				"host":    host,
+				"reason":  reason,
+			})
+			return
+		}
+		appLogs.Emit("info", "proxy", "RSS temp "+reason+" bypassed for Chrome CF path: "+host)
 	}
 
 	appLogs.Emit("info", "proxy", "RSS GET "+parsed.String())
+
+	// Known CF hosts: skip Go HTTP (always challenged) and go straight to Chrome.
+	if fetchInChrome && s.HumanInteract && isChromeHost(host) {
+		chromeBody, err := resolveCloudflareChallenge(parsed.String(), appJar, &appChallenge, true)
+		if err != nil {
+			appLogs.Emit("error", "proxy", "Cloudflare verification failed: "+err.Error())
+			if !isClientCancel(err) && appSettings.addCorsBlockHumanFail(host) {
+				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
+			}
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error":   "cloudflare_challenge_failed",
+				"message": err.Error(),
+				"url":     parsed.String(),
+			})
+			return
+		}
+		appSettings.clearCorsTempBlocksForHost(host)
+		writeRSSBody(w, chromeBody.StatusCode, chromeBody.ContentType, chromeBody.Body, host)
+		return
+	}
+
 	client := outboundClient(15*time.Second, appJar)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsed.String(), nil)
 	if err != nil {
@@ -164,12 +219,10 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		cfg := appSettings.get()
-		fetchInChrome := cfg.ChromeFetchAfterChallenge
-		chromeBody, err := resolveCloudflareChallenge(r.Context(), parsed.String(), appJar, &appChallenge, fetchInChrome)
+		chromeBody, err := resolveCloudflareChallenge(parsed.String(), appJar, &appChallenge, fetchInChrome)
 		if err != nil {
 			appLogs.Emit("error", "proxy", "Cloudflare verification failed: "+err.Error())
-			if appSettings.addCorsBlockHumanFail(host) {
+			if !isClientCancel(err) && appSettings.addCorsBlockHumanFail(host) {
 				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
 			}
 			writeJSON(w, http.StatusForbidden, map[string]any{
@@ -181,13 +234,7 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if fetchInChrome && chromeBody != nil {
-			appLogs.Emit("info", "proxy", "Cloudflare verification OK, fetched in Chrome session")
-			body = chromeBody.Body
-			statusCode := chromeBody.StatusCode
-			if statusCode == 0 {
-				statusCode = http.StatusOK
-			}
-			if isCloudflareChallenge(statusCode, http.Header{}, body) {
+			if isCloudflareChallenge(chromeBody.StatusCode, http.Header{}, chromeBody.Body) {
 				appLogs.Emit("error", "proxy", "Still blocked after verification: "+parsed.String())
 				if appSettings.addCorsBlockHumanFail(host) {
 					appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
@@ -199,19 +246,8 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 				})
 				return
 			}
-			if isCorsBlockServerStatus(statusCode) {
-				if appSettings.addCorsBlockServerError(host) {
-					appLogs.Emit("warn", "proxy", "temp block server_error "+strconv.Itoa(statusCode)+": "+host)
-				}
-			}
-			appLogs.Emit("info", "proxy", "RSS "+strconv.Itoa(statusCode)+" · "+strconv.Itoa(len(body))+" bytes · "+parsed.Host)
-			if ct := chromeBody.ContentType; ct != "" {
-				w.Header().Set("Content-Type", ct)
-			} else {
-				w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-			}
-			w.WriteHeader(statusCode)
-			_, _ = w.Write(body)
+			appSettings.clearCorsTempBlocksForHost(host)
+			writeRSSBody(w, chromeBody.StatusCode, chromeBody.ContentType, chromeBody.Body, host)
 			return
 		}
 
@@ -244,20 +280,7 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		resp = resp2
 	}
 
-	if isCorsBlockServerStatus(resp.StatusCode) {
-		if appSettings.addCorsBlockServerError(host) {
-			appLogs.Emit("warn", "proxy", "temp block server_error "+strconv.Itoa(resp.StatusCode)+": "+host)
-		}
-	}
-
-	appLogs.Emit("info", "proxy", "RSS "+resp.Status+" · "+strconv.Itoa(len(body))+" bytes · "+parsed.Host)
-	if ct := resp.Header.Get("Content-Type"); ct != "" {
-		w.Header().Set("Content-Type", ct)
-	} else {
-		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	}
-	w.WriteHeader(resp.StatusCode)
-	_, _ = w.Write(body)
+	writeRSSBody(w, resp.StatusCode, resp.Header.Get("Content-Type"), body, host)
 }
 
 func openBrowser(url string) {
