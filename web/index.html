@@ -920,7 +920,7 @@
 
     <details class="fold" open>
       <summary>Human interaction</summary>
-      <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. Cookies are kept for later requests.</p>
+      <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. With Chrome fetch on, clearance is stored in a local Chrome profile and reused headlessly so polls should not re-prompt until it expires.</p>
       <div class="row">
         <div>
           <label for="humanInteract">Allow human verification</label>
@@ -934,7 +934,7 @@
       <div class="row">
         <div>
           <label for="chromeFetchAfterChallenge">Fetch feed in Chrome after verify</label>
-          <span class="desc">Default on. Uses the same Chrome session (TLS + cookies). Off = retry with Go HTTP using copied cookies.</span>
+          <span class="desc">Default on. Same-session Chrome fetch + persisted profile reuse. Off = Go HTTP retry with copied cookies.</span>
         </div>
         <label class="switch" title="Fetch inside Chrome after Cloudflare">
           <input type="checkbox" id="chromeFetchAfterChallenge" checked />

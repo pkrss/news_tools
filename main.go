@@ -166,8 +166,7 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 
 		cfg := appSettings.get()
 		fetchInChrome := cfg.ChromeFetchAfterChallenge
-		appLogs.Emit("warn", "proxy", "Cloudflare challenge — opening browser: "+parsed.String())
-		chromeBody, err := waitCloudflareInBrowser(r.Context(), parsed.String(), appJar, &appChallenge, fetchInChrome)
+		chromeBody, err := resolveCloudflareChallenge(r.Context(), parsed.String(), appJar, &appChallenge, fetchInChrome)
 		if err != nil {
 			appLogs.Emit("error", "proxy", "Cloudflare verification failed: "+err.Error())
 			if appSettings.addCorsBlockHumanFail(host) {
