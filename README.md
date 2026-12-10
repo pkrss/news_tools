@@ -12,6 +12,21 @@ Listens on `127.0.0.1:18080` so the web app can:
 
 Control UI: [http://127.0.0.1:18080/](http://127.0.0.1:18080/) (opens on start)
 
+## Install Go
+
+Needs Go 1.22+. Official guide: [https://go.dev/doc/install](https://go.dev/doc/install)
+
+- Linux (amd64 example; adjust version/arch from the downloads page):
+
+```bash
+curl -fsSL -o /tmp/go.tgz https://go.dev/dl/go1.22.12.linux-amd64.tar.gz
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf /tmp/go.tgz
+export PATH=$PATH:/usr/local/go/bin
+```
+
+- macOS: download the `.pkg` from the same page, or `brew install go`
+- Windows: download the `.msi` from the same page, or `winget install GoLang.Go`
+
 ## Run
 
 ```bash
