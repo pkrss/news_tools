@@ -89,6 +89,14 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func handleLocalIPs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ips": listLocalIPv4()})
+}
+
 func writeRSSBody(w http.ResponseWriter, statusCode int, contentType string, body []byte, host string) {
 	if statusCode == 0 {
 		statusCode = http.StatusOK
@@ -299,11 +307,12 @@ func openBrowser(url string) {
 func main() {
 	appLogs.hookStdLog()
 
-	addr := "127.0.0.1:18080"
+	addr := "0.0.0.0:18080"
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", withCORS(handleHealth))
 	mux.HandleFunc("/api/settings", withCORS(withAdminAuth(handleSettings)))
 	mux.HandleFunc("/api/status", withCORS(withAdminAuth(handleStatus)))
+	mux.HandleFunc("/api/local-ips", withCORS(withAdminAuth(handleLocalIPs)))
 	mux.HandleFunc("/api/logs/ws", withAdminAuth(appLogs.ServeWS))
 	mux.HandleFunc("/rss", wrapAPI(handleRSS))
 	mux.HandleFunc("/tts", wrapAPI(handleTTSAudio))
@@ -326,7 +335,7 @@ func main() {
 	log.Printf("pkrss-local-helper listening on http://%s", addr)
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		openBrowser("http://" + addr + "/")
+		openBrowser("http://127.0.0.1:18080/")
 	}()
 	if err := http.ListenAndServe(addr, stripAPIPrefix(mux)); err != nil {
 		log.Fatal(err)

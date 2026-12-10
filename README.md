@@ -2,7 +2,7 @@
 
 Local helper for [news.pkrss.com/v2](https://news.pkrss.com/v2/).
 
-Listens on `127.0.0.1:18080` so the web app can:
+Listens on `0.0.0.0:18080` (all interfaces) so the web app can:
 
 - Proxy RSS fetches (CORS)
 - Synthesize TTS as network audio (`audio/wav`)
@@ -90,9 +90,10 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=` (`s
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{apiPrefix, apiKey, adminUser, adminPassword, humanInteract, chromeFetchAfterChallenge, corsBlacklistEnabled, corsWhitelistEnabled, corsBlacklist, corsWhitelist, corsBlockServerErrorEnabled, corsBlockServerErrorHours, corsBlockServerErrorList, corsBlockHumanFailEnabled, corsBlockHumanFailHours, corsBlockHumanFailList, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
 | `/api/status` | GET | Settings + challenge state |
+| `/api/local-ips` | GET | Local IPv4 addresses for API host picker |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 
-When **Basic → Security** has a non-empty username or password, the control panel and `/api/settings`, `/api/status`, `/api/logs/ws` require HTTP Basic Auth (`Authorization: Basic …`). News-facing APIs still use `apiKey` only.
+When **Basic → Security** has a non-empty username or password, the control panel and `/api/settings`, `/api/status`, `/api/local-ips`, `/api/logs/ws` require HTTP Basic Auth (`Authorization: Basic …`). News-facing APIs still use `apiKey` only.
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |
 | `/tts` | GET/POST | `{text\|q, lang?, voice?, rate?}` → `audio/wav` |
 | `/tts/speak` | POST | Queue local system speak (`loop` optional) |

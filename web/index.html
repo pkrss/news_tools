@@ -838,10 +838,15 @@
       <summary>API access</summary>
       <p class="hint">Prefix and key used by news for CORS, Translate, and TTS. Empty prefix keeps root paths. Non-empty key requires <code>apiKey=</code> on those requests.</p>
       <div class="field">
+        <label for="apiHost">Listen IP</label>
+        <select id="apiHost"></select>
+      </div>
+      <p class="hint">Host used in CORS / Translate / TTS API URLs. <code>127.0.0.1</code> is localhost only.</p>
+      <div class="field">
         <label for="apiPrefix">API prefix</label>
         <input type="text" id="apiPrefix" placeholder="rss_api" spellcheck="false" />
       </div>
-      <p class="hint">Default <code>rss_api</code> → <code>http://127.0.0.1:18080/rss_api/…</code>. Leave empty for root paths.</p>
+      <p class="hint">Default <code>rss_api</code> → <code>http://&lt;ip&gt;:18080/rss_api/…</code>. Leave empty for root paths.</p>
       <div class="field">
         <label for="apiKey">API key</label>
         <input type="text" id="apiKey" placeholder="apiKey" spellcheck="false" autocomplete="off" />
@@ -1128,7 +1133,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #argosVenv, #apiHost, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
       );
     }
 
@@ -1278,15 +1283,48 @@
       }
     }
 
+    const API_HOST_KEY = "pkrss_api_host";
+
+    function selectedApiHost() {
+      const sel = $("apiHost");
+      const v = sel && sel.value ? String(sel.value).trim() : "";
+      return v || "127.0.0.1";
+    }
+
     function refreshNewsURLs(s) {
       const prefix = String(s && s.apiPrefix != null ? s.apiPrefix : ($("apiPrefix").value || ""))
         .trim().replace(/^\/+|\/+$/g, "");
       const key = String(s && s.apiKey != null ? s.apiKey : ($("apiKey").value || "")).trim();
-      const base = "http://127.0.0.1:18080" + (prefix ? "/" + prefix : "");
+      const host = selectedApiHost();
+      const base = "http://" + host + ":18080" + (prefix ? "/" + prefix : "");
       const ak = key ? "apiKey=" + encodeURIComponent(key) + "&" : "";
       if ($("newsTtsUrl")) $("newsTtsUrl").value = base + "/tts?" + ak + "text={text}&lang={lang}";
       if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + ak + "q={text}&tl={target}";
       if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + ak + "url=${encodeURIComponent(url)}";
+    }
+
+    async function loadLocalIPs() {
+      const sel = $("apiHost");
+      if (!sel) return;
+      let ips = ["127.0.0.1"];
+      try {
+        const r = await fetch("/api/local-ips");
+        if (r.ok) {
+          const j = await r.json();
+          if (Array.isArray(j.ips) && j.ips.length) ips = j.ips;
+        }
+      } catch { /* keep default */ }
+      const prev = localStorage.getItem(API_HOST_KEY) || sel.value || "127.0.0.1";
+      sel.innerHTML = "";
+      for (const ip of ips) {
+        const opt = document.createElement("option");
+        opt.value = ip;
+        opt.textContent = ip === "127.0.0.1" ? "127.0.0.1 (localhost only)" : ip;
+        sel.appendChild(opt);
+      }
+      sel.value = ips.includes(prev) ? prev : "127.0.0.1";
+      localStorage.setItem(API_HOST_KEY, sel.value);
+      refreshNewsURLs();
     }
 
     function withApiKey(path) {
@@ -1847,6 +1885,12 @@
     $("saveBasicBtn").addEventListener("click", () => {
       saveSettings().catch((e) => log("Save failed: " + e.message));
     });
+    if ($("apiHost")) {
+      $("apiHost").addEventListener("change", () => {
+        localStorage.setItem(API_HOST_KEY, selectedApiHost());
+        refreshNewsURLs();
+      });
+    }
     $("humanInteract").addEventListener("change", saveSettings);
     $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
     $("corsBlacklistEnabled").addEventListener("change", () => {
@@ -2457,6 +2501,7 @@
     }
 
     loadSettings()
+      .then(() => loadLocalIPs())
       .then(() => applyUiLanguage())
       .then(() => {
         refreshHealth();

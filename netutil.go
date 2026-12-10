@@ -145,6 +145,48 @@ func wrapAPI(next http.HandlerFunc) http.HandlerFunc {
 	return withCORS(withRateLimit(withAPIKey(next)))
 }
 
+// listLocalIPv4 returns unique IPv4 addresses (127.0.0.1 first, then others).
+func listLocalIPv4() []string {
+	seen := map[string]bool{"127.0.0.1": true}
+	out := []string{"127.0.0.1"}
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return out
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil {
+				continue
+			}
+			ip4 := ip.To4()
+			if ip4 == nil || ip4.IsLoopback() {
+				continue
+			}
+			s := ip4.String()
+			if seen[s] {
+				continue
+			}
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // stripAPIPrefix rewrites /{apiPrefix}/… → /… when a prefix is configured.
 func stripAPIPrefix(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
