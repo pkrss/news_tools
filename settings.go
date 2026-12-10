@@ -25,6 +25,7 @@ type Settings struct {
 	AdminUser                 string          `json:"adminUser"`
 	AdminPassword             string          `json:"adminPassword"`
 	HumanInteract             bool            `json:"humanInteract"`
+	ChromeFetchAfterChallenge bool            `json:"chromeFetchAfterChallenge"`
 	CorsBlacklistEnabled      bool            `json:"corsBlacklistEnabled"`
 	CorsWhitelistEnabled      bool            `json:"corsWhitelistEnabled"`
 	CorsBlacklist             []string        `json:"corsBlacklist"`
@@ -48,6 +49,7 @@ func defaultSettings() Settings {
 		AdminUser:                   "",
 		AdminPassword:               "",
 		HumanInteract:               true,
+		ChromeFetchAfterChallenge:   true,
 		CorsBlacklistEnabled:        false,
 		CorsWhitelistEnabled:        false,
 		CorsBlacklist:               nil,
@@ -315,6 +317,10 @@ func newSettingsStore() *settingsStore {
 			s.CorsBlockHumanFailEnabled = true
 			dirty = true
 		}
+		if _, has := raw["chromeFetchAfterChallenge"]; !has {
+			s.ChromeFetchAfterChallenge = true
+			dirty = true
+		}
 		s = normalizeSettings(s)
 		if dirty {
 			saveSettingsToDisk(s)
@@ -372,6 +378,7 @@ func (s Settings) summary() string {
 		"apiKey=" + strconv.FormatBool(s.APIKey != ""),
 		"adminAuth=" + strconv.FormatBool(s.adminAuthEnabled()),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
+		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
 	}
 	switch {
 	case s.CorsWhitelistEnabled:

@@ -931,6 +931,16 @@
           <span></span>
         </label>
       </div>
+      <div class="row">
+        <div>
+          <label for="chromeFetchAfterChallenge">Fetch feed in Chrome after verify</label>
+          <span class="desc">Default on. Uses the same Chrome session (TLS + cookies). Off = retry with Go HTTP using copied cookies.</span>
+        </div>
+        <label class="switch" title="Fetch inside Chrome after Cloudflare">
+          <input type="checkbox" id="chromeFetchAfterChallenge" checked />
+          <span></span>
+        </label>
+      </div>
       <div class="challenge" id="challengeBox">
         <strong>Verification in progress</strong>
         <div>Complete the Cloudflare check in the opened browser window.</div>
@@ -1351,6 +1361,7 @@
       if (typeof s.adminUser === "string") $("adminUser").value = s.adminUser;
       if (typeof s.adminPassword === "string") $("adminPassword").value = s.adminPassword;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
+      if (typeof s.chromeFetchAfterChallenge === "boolean") $("chromeFetchAfterChallenge").checked = s.chromeFetchAfterChallenge;
       if (typeof s.corsBlacklistEnabled === "boolean") $("corsBlacklistEnabled").checked = s.corsBlacklistEnabled;
       if (typeof s.corsWhitelistEnabled === "boolean") $("corsWhitelistEnabled").checked = s.corsWhitelistEnabled;
       if (Array.isArray(s.corsBlacklist)) $("corsBlacklist").value = formatHostList(s.corsBlacklist);
@@ -1388,6 +1399,7 @@
         adminUser: ($("adminUser").value || "").trim(),
         adminPassword: ($("adminPassword").value || "").trim(),
         humanInteract: !!$("humanInteract").checked,
+        chromeFetchAfterChallenge: !!$("chromeFetchAfterChallenge").checked,
         corsBlacklistEnabled: !!$("corsBlacklistEnabled").checked,
         corsWhitelistEnabled: !!$("corsWhitelistEnabled").checked,
         corsBlacklist: parseHostList($("corsBlacklist").value),
@@ -1477,6 +1489,9 @@
         if (j.settings) {
           if (typeof j.settings.humanInteract === "boolean") {
             $("humanInteract").checked = j.settings.humanInteract;
+          }
+          if (typeof j.settings.chromeFetchAfterChallenge === "boolean") {
+            $("chromeFetchAfterChallenge").checked = j.settings.chromeFetchAfterChallenge;
           }
           if (Array.isArray(j.settings.corsBlockServerErrorList)) {
             corsBlockServerErrorList = normalizeTempBlockList(j.settings.corsBlockServerErrorList);
@@ -1715,6 +1730,7 @@
       saveSettings().catch((e) => log("Save failed: " + e.message));
     });
     $("humanInteract").addEventListener("change", saveSettings);
+    $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
     $("corsBlacklistEnabled").addEventListener("change", () => {
       if ($("corsBlacklistEnabled").checked) $("corsWhitelistEnabled").checked = false;
       syncCorsFilterFields();

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
@@ -65,9 +66,52 @@ func applyCookiesToJar(jar http.CookieJar, pageURL string, cookies []*network.Co
 	return nil
 }
 
+// browserFetchResult is a response body obtained inside the Chrome session.
+type browserFetchResult struct {
+	Body        []byte
+	ContentType string
+	StatusCode  int
+}
+
+func fetchURLInBrowser(ctx context.Context, pageURL string) (*browserFetchResult, error) {
+	var raw string
+	js := fmt.Sprintf(`(async () => {
+  const r = await fetch(%q, {
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*'
+    }
+  });
+  const text = await r.text();
+  return JSON.stringify({
+    status: r.status,
+    ct: r.headers.get('content-type') || '',
+    text: text
+  });
+})()`, pageURL)
+	if err := chromedp.Evaluate(js, &raw).Do(ctx); err != nil {
+		return nil, err
+	}
+	var payload struct {
+		Status int    `json:"status"`
+		CT     string `json:"ct"`
+		Text   string `json:"text"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return nil, fmt.Errorf("parse browser fetch result: %w", err)
+	}
+	return &browserFetchResult{
+		Body:        []byte(payload.Text),
+		ContentType: payload.CT,
+		StatusCode:  payload.Status,
+	}, nil
+}
+
 // waitCloudflareInBrowser opens a visible Chrome window so the user can pass
-// Cloudflare, then stores cookies into jar.
-func waitCloudflareInBrowser(parent context.Context, targetURL string, jar http.CookieJar, state *challengeState) error {
+// Cloudflare, then stores cookies into jar. When fetchInBrowser is true, also
+// fetches the URL inside that same Chrome session and returns the body.
+func waitCloudflareInBrowser(parent context.Context, targetURL string, jar http.CookieJar, state *challengeState, fetchInBrowser bool) (*browserFetchResult, error) {
 	state.begin(targetURL)
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
@@ -95,6 +139,7 @@ func waitCloudflareInBrowser(parent context.Context, targetURL string, jar http.
 	taskCtx, timeoutCancel := context.WithTimeout(taskCtx, 5*time.Minute)
 	defer timeoutCancel()
 
+	var result *browserFetchResult
 	err := chromedp.Run(taskCtx,
 		network.Enable(),
 		chromedp.Navigate(targetURL),
@@ -122,6 +167,16 @@ func waitCloudflareInBrowser(parent context.Context, targetURL string, jar http.
 							return err
 						}
 					}
+					if fetchInBrowser {
+						fr, err := fetchURLInBrowser(ctx, targetURL)
+						if err != nil {
+							return err
+						}
+						if looksLikeChallengeHTML(string(fr.Body)) {
+							return fmt.Errorf("still blocked after verification (chrome fetch)")
+						}
+						result = fr
+					}
 					return nil
 				}
 				time.Sleep(time.Second)
@@ -131,10 +186,10 @@ func waitCloudflareInBrowser(parent context.Context, targetURL string, jar http.
 	)
 	if err != nil {
 		state.end(err.Error())
-		return err
+		return nil, err
 	}
 	state.end("")
-	return nil
+	return result, nil
 }
 
 func newCookieJar() http.CookieJar {

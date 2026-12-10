@@ -164,8 +164,11 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		cfg := appSettings.get()
+		fetchInChrome := cfg.ChromeFetchAfterChallenge
 		appLogs.Emit("warn", "proxy", "Cloudflare challenge — opening browser: "+parsed.String())
-		if err := waitCloudflareInBrowser(r.Context(), parsed.String(), appJar, &appChallenge); err != nil {
+		chromeBody, err := waitCloudflareInBrowser(r.Context(), parsed.String(), appJar, &appChallenge, fetchInChrome)
+		if err != nil {
 			appLogs.Emit("error", "proxy", "Cloudflare verification failed: "+err.Error())
 			if appSettings.addCorsBlockHumanFail(host) {
 				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
@@ -177,8 +180,43 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		appLogs.Emit("info", "proxy", "Cloudflare verification OK, retrying fetch")
 
+		if fetchInChrome && chromeBody != nil {
+			appLogs.Emit("info", "proxy", "Cloudflare verification OK, fetched in Chrome session")
+			body = chromeBody.Body
+			statusCode := chromeBody.StatusCode
+			if statusCode == 0 {
+				statusCode = http.StatusOK
+			}
+			if isCloudflareChallenge(statusCode, http.Header{}, body) {
+				appLogs.Emit("error", "proxy", "Still blocked after verification: "+parsed.String())
+				if appSettings.addCorsBlockHumanFail(host) {
+					appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
+				}
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"error":   "cloudflare_challenge_persisted",
+					"message": "Still blocked after verification; try again",
+					"url":     parsed.String(),
+				})
+				return
+			}
+			if isCorsBlockServerStatus(statusCode) {
+				if appSettings.addCorsBlockServerError(host) {
+					appLogs.Emit("warn", "proxy", "temp block server_error "+strconv.Itoa(statusCode)+": "+host)
+				}
+			}
+			appLogs.Emit("info", "proxy", "RSS "+strconv.Itoa(statusCode)+" · "+strconv.Itoa(len(body))+" bytes · "+parsed.Host)
+			if ct := chromeBody.ContentType; ct != "" {
+				w.Header().Set("Content-Type", ct)
+			} else {
+				w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+			}
+			w.WriteHeader(statusCode)
+			_, _ = w.Write(body)
+			return
+		}
+
+		appLogs.Emit("info", "proxy", "Cloudflare verification OK, retrying fetch (Go HTTP)")
 		resp2, err := client.Do(req.Clone(r.Context()))
 		if err != nil {
 			appLogs.Emit("error", "proxy", "RSS retry failed: "+err.Error())
