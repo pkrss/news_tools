@@ -141,8 +141,38 @@ func withAdminAuthHandler(next http.Handler) http.Handler {
 	})
 }
 
+// withServiceGate rejects news APIs when the matching enable flag is off.
+func withServiceGate(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s := appSettings.get()
+		path := r.URL.Path
+		var enabled bool
+		var name string
+		switch {
+		case path == "/rss" || strings.HasPrefix(path, "/rss/"):
+			enabled, name = s.CorsEnabled, "cors"
+		case path == "/translate" || strings.HasPrefix(path, "/translate/"):
+			enabled, name = s.TranslateEnabled, "translate"
+		case path == "/tts" || strings.HasPrefix(path, "/tts/"):
+			enabled, name = s.TTSEnabled, "tts"
+		default:
+			next(w, r)
+			return
+		}
+		if !enabled {
+			appLogs.Emit("warn", "settings", name+" disabled "+clientIP(r)+" "+r.Method+" "+path)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"error":   "service_disabled",
+				"message": name + " API is disabled",
+			})
+			return
+		}
+		next(w, r)
+	}
+}
+
 func wrapAPI(next http.HandlerFunc) http.HandlerFunc {
-	return withCORS(withRateLimit(withAPIKey(next)))
+	return withCORS(withRateLimit(withAPIKey(withServiceGate(next))))
 }
 
 // listLocalIPv4 returns unique IPv4 addresses (127.0.0.1 first, then others).

@@ -644,6 +644,16 @@
     <div class="panel active" id="panel-control" role="tabpanel">
     <details class="fold" open>
       <summary>TTS API</summary>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="ttsEnabled">Enable TTS API</label>
+          <span class="desc">When off, <code>/tts</code> returns unavailable.</span>
+        </div>
+        <label class="switch" title="Enable TTS API">
+          <input type="checkbox" id="ttsEnabled" checked />
+          <span></span>
+        </label>
+      </div>
       <div class="url-box">
         <input type="text" id="newsTtsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
@@ -749,6 +759,16 @@
     <div class="panel" id="panel-translate" role="tabpanel">
     <details class="fold" open>
       <summary>Translate API</summary>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="translateEnabled">Enable Translate API</label>
+          <span class="desc">When off, <code>/translate</code> returns unavailable.</span>
+        </div>
+        <label class="switch" title="Enable Translate API">
+          <input type="checkbox" id="translateEnabled" checked />
+          <span></span>
+        </label>
+      </div>
       <div class="url-box">
         <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate?q={text}&tl={target}" />
         <button type="button" class="secondary" id="copyTranslateUrl">Copy</button>
@@ -880,6 +900,16 @@
     <div class="panel" id="panel-cors" role="tabpanel">
     <details class="fold" open>
       <summary>CORS API</summary>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="corsEnabled">Enable CORS API</label>
+          <span class="desc">When off, <code>/rss</code> returns unavailable.</span>
+        </div>
+        <label class="switch" title="Enable CORS API">
+          <input type="checkbox" id="corsEnabled" checked />
+          <span></span>
+        </label>
+      </div>
       <div class="url-box">
         <input type="text" id="newsCorsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss?url=${encodeURIComponent(url)}" />
         <button type="button" class="secondary" id="copyCorsUrl">Copy</button>
@@ -1428,6 +1458,9 @@
       if (typeof s.apiKey === "string") $("apiKey").value = s.apiKey;
       if (typeof s.adminUser === "string") $("adminUser").value = s.adminUser;
       if (typeof s.adminPassword === "string") $("adminPassword").value = s.adminPassword;
+      if (typeof s.corsEnabled === "boolean") $("corsEnabled").checked = s.corsEnabled;
+      if (typeof s.translateEnabled === "boolean") $("translateEnabled").checked = s.translateEnabled;
+      if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
       if (typeof s.chromeFetchAfterChallenge === "boolean") $("chromeFetchAfterChallenge").checked = s.chromeFetchAfterChallenge;
       if (typeof s.corsBlacklistEnabled === "boolean") $("corsBlacklistEnabled").checked = s.corsBlacklistEnabled;
@@ -1466,6 +1499,9 @@
         apiKey: ($("apiKey").value || "").trim(),
         adminUser: ($("adminUser").value || "").trim(),
         adminPassword: ($("adminPassword").value || "").trim(),
+        corsEnabled: !!$("corsEnabled").checked,
+        translateEnabled: !!$("translateEnabled").checked,
+        ttsEnabled: !!$("ttsEnabled").checked,
         humanInteract: !!$("humanInteract").checked,
         chromeFetchAfterChallenge: !!$("chromeFetchAfterChallenge").checked,
         corsBlacklistEnabled: !!$("corsBlacklistEnabled").checked,
@@ -1530,7 +1566,7 @@
         : (s.corsBlacklistEnabled ? `blacklist(${(s.corsBlacklist || []).length})` : "off");
       const bServer = s.corsBlockServerErrorEnabled ? `serverErr(${(s.corsBlockServerErrorList || []).length}@${s.corsBlockServerErrorHours}h)` : "off";
       const bHuman = s.corsBlockHumanFailEnabled ? `humanFail(${(s.corsBlockHumanFailList || []).length}@${s.corsBlockHumanFailHours}h)` : "off";
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -1898,6 +1934,9 @@
         refreshNewsURLs();
       });
     }
+    $("corsEnabled").addEventListener("change", saveSettings);
+    $("translateEnabled").addEventListener("change", saveSettings);
+    $("ttsEnabled").addEventListener("change", saveSettings);
     $("humanInteract").addEventListener("change", saveSettings);
     $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
     $("corsBlacklistEnabled").addEventListener("change", () => {

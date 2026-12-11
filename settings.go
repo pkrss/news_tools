@@ -20,16 +20,19 @@ type CorsTempBlock struct {
 }
 
 type Settings struct {
-	APIPrefix                 string          `json:"apiPrefix"`
-	APIKey                    string          `json:"apiKey"`
-	AdminUser                 string          `json:"adminUser"`
-	AdminPassword             string          `json:"adminPassword"`
-	HumanInteract             bool            `json:"humanInteract"`
-	ChromeFetchAfterChallenge bool            `json:"chromeFetchAfterChallenge"`
-	CorsBlacklistEnabled      bool            `json:"corsBlacklistEnabled"`
-	CorsWhitelistEnabled      bool            `json:"corsWhitelistEnabled"`
-	CorsBlacklist             []string        `json:"corsBlacklist"`
-	CorsWhitelist             []string        `json:"corsWhitelist"`
+	APIPrefix                   string          `json:"apiPrefix"`
+	APIKey                      string          `json:"apiKey"`
+	AdminUser                   string          `json:"adminUser"`
+	AdminPassword               string          `json:"adminPassword"`
+	CorsEnabled                 bool            `json:"corsEnabled"`
+	TranslateEnabled            bool            `json:"translateEnabled"`
+	TTSEnabled                  bool            `json:"ttsEnabled"`
+	HumanInteract               bool            `json:"humanInteract"`
+	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
+	CorsBlacklistEnabled        bool            `json:"corsBlacklistEnabled"`
+	CorsWhitelistEnabled        bool            `json:"corsWhitelistEnabled"`
+	CorsBlacklist               []string        `json:"corsBlacklist"`
+	CorsWhitelist               []string        `json:"corsWhitelist"`
 	CorsBlockServerErrorEnabled bool            `json:"corsBlockServerErrorEnabled"`
 	CorsBlockServerErrorHours   int             `json:"corsBlockServerErrorHours"`
 	CorsBlockServerErrorList    []CorsTempBlock `json:"corsBlockServerErrorList"`
@@ -48,6 +51,9 @@ func defaultSettings() Settings {
 		APIKey:                      randomAPIKey(),
 		AdminUser:                   "",
 		AdminPassword:               "",
+		CorsEnabled:                 true,
+		TranslateEnabled:            true,
+		TTSEnabled:                  true,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
 		CorsBlacklistEnabled:        false,
@@ -321,6 +327,18 @@ func newSettingsStore() *settingsStore {
 			s.ChromeFetchAfterChallenge = true
 			dirty = true
 		}
+		if _, has := raw["corsEnabled"]; !has {
+			s.CorsEnabled = true
+			dirty = true
+		}
+		if _, has := raw["translateEnabled"]; !has {
+			s.TranslateEnabled = true
+			dirty = true
+		}
+		if _, has := raw["ttsEnabled"]; !has {
+			s.TTSEnabled = true
+			dirty = true
+		}
 		s = normalizeSettings(s)
 		if dirty {
 			saveSettingsToDisk(s)
@@ -407,6 +425,9 @@ func (s Settings) summary() string {
 		"apiPrefix=" + s.APIPrefix,
 		"apiKey=" + strconv.FormatBool(s.APIKey != ""),
 		"adminAuth=" + strconv.FormatBool(s.adminAuthEnabled()),
+		"corsEnabled=" + strconv.FormatBool(s.CorsEnabled),
+		"translateEnabled=" + strconv.FormatBool(s.TranslateEnabled),
+		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
 	}
