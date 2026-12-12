@@ -45,10 +45,11 @@ sudo apt-get update && sudo apt-get install -y espeak-ng
 
 - macOS: built-in `say` (no install)
 - Windows: built-in Speech API (Settings → Speech / WinRT, SAPI fallback; no install)
-- Optional neural voices: install [Piper](https://github.com/rhasspy/piper/releases), then download a model from the control panel
-- Optional higher-quality zh+en: [Sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/python/install.html) + [Kokoro](https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html) (copyable install commands in the control panel)
+- Optional neural voices: use **Install Piper engine** in the control panel, then select voice models (select-all / Confirm)
+- Optional higher-quality zh+en: **Install Sherpa-onnx**, then select Kokoro models the same way
+- Delete only removes helper-managed installs under `~/.local/share/pkrss-helper/` (or `%LOCALAPPDATA%\pkrss-helper` on Windows)
 
-The control panel at `/` also shows engine status and copyable install commands.
+The control panel at `/` shows engine status and managed Install/Delete.
 
 ## TTS for news
 
@@ -100,8 +101,9 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/tts/speak` | POST | Queue local system speak (`loop` optional) |
 | `/tts/stop` | POST | Stop local speak loop |
 | `/tts/voices` | GET | Available voices |
-| `/tts/engines` | GET | Engine status + install hints + Piper models |
-| `/tts/models/download` | POST | `{id}` download curated Piper voice |
+| `/tts/engines` | GET | Engine status + Piper/Kokoro model lists |
+| `/tts/install` | POST | `{action:"engine"\|"delete"\|"packages", engine:"piper"\|"sherpa-kokoro", ids?:[], remove?:[]}` |
+| `/tts/models/download` | POST | `{id}` download curated Piper voice (legacy; prefer `/tts/install`) |
 | `/tts/windows/speech` | GET/POST | Windows only: list/install/uninstall speech language packs; `{action, language?, page?}` |
 | `/translate` | GET/POST | `{q\|text, source?, target, split?}` or `{items:[…]}` |
 | `/translate/engines` | GET | Argos status + install hints + available packs |

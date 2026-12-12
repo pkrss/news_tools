@@ -42,12 +42,15 @@ type ttsEngineInfo struct {
 	ID            string   `json:"id"`
 	Label         string   `json:"label"`
 	Installed     bool     `json:"installed"`
-	CanAudio      bool     `json:"canAudio"` // can produce WAV for /tts
-	CanSpeak      bool     `json:"canSpeak"` // can play locally
+	Managed       bool     `json:"managed,omitempty"`  // helper-owned under dataDir
+	External      bool     `json:"external,omitempty"` // found outside helper dataDir
+	CanAudio      bool     `json:"canAudio"`             // can produce WAV for /tts
+	CanSpeak      bool     `json:"canSpeak"`             // can play locally
 	SpeakControls []string `json:"speakControls,omitempty"` // e.g. rate
 	Recommended   bool     `json:"recommended"`
 	Install       []string `json:"install,omitempty"`
 	Hint          string   `json:"hint,omitempty"`
+	Path          string   `json:"path,omitempty"`
 }
 
 var (
@@ -458,14 +461,8 @@ func aptInstallCmd(pkgs ...string) []string {
 func listEngines() []ttsEngineInfo {
 	espeak := lookPath("espeak-ng", "espeak")
 	spd := lookPath("spd-say")
-	piper := lookPath(piperBinName)
-	if piper == "" {
-		// user-local binary
-		cand := filepath.Join(dataDir(), "bin", piperBinName)
-		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
-			piper = cand
-		}
-	}
+	piper, piperManaged := resolvePiperBin()
+	piperExternal := !piperManaged && piper != ""
 
 	var out []ttsEngineInfo
 	switch runtime.GOOS {
@@ -497,35 +494,41 @@ func listEngines() []ttsEngineInfo {
 		})
 	}
 
-	piperHint := "Neural TTS. Install the piper binary, then download a small .onnx model below."
-	piperInstall := []string{
-		"# Download piper CLI for your OS from https://github.com/rhasspy/piper/releases",
-		"# Place binary at ~/.local/share/pkrss-helper/bin/piper (or on PATH)",
-		"# Then use the control panel to download a voice model",
+	piperHint := "Neural TTS. Use Install to fetch the binary into the helper data dir, then manage voice models below."
+	if piperManaged {
+		piperHint = "Managed Piper binary under helper data dir. Delete only removes the helper install."
+	} else if piperExternal {
+		piperHint = "System Piper detected at " + piper + ". Managed Install still available; Delete only removes helper-owned installs."
 	}
-	if runtime.GOOS == "darwin" {
-		piperInstall = append([]string{"brew install piper-tts  # if available"}, piperInstall...)
+	piperInstall := []string{
+		"# Or use the control panel Install Piper engine button",
+		"# Manual: download from https://github.com/rhasspy/piper/releases into " + piperRuntimeDir(),
 	}
 	out = append(out, ttsEngineInfo{
 		ID: "piper", Label: "Piper (small neural)", Installed: piper != "",
+		Managed: piperManaged, External: piperExternal, Path: piper,
 		CanAudio: true, CanSpeak: false, Recommended: true,
 		Install: piperInstall, Hint: piperHint,
 	})
 
 	kokoroDir := kokoroModelsDir()
-	sherpa := lookPath(sherpaTTSBin)
-	if sherpa == "" {
-		cand := filepath.Join(dataDir(), "bin", sherpaTTSBin)
-		if fileExists(cand) {
-			sherpa = cand
-		}
-	}
+	sherpa, sherpaManaged := resolveSherpaBin()
+	sherpaExternal := !sherpaManaged && sherpa != ""
 	kokoroReady := sherpa != "" && kokoroModelReady(kokoroDir)
+	sherpaHint := "Higher-quality neural TTS (zh+en). Install the Sherpa-onnx CLI, then select Kokoro models below."
+	if sherpaManaged && !kokoroModelReady(kokoroDir) {
+		sherpaHint = "Sherpa-onnx CLI is installed; download at least one Kokoro model below."
+	} else if sherpaManaged {
+		sherpaHint = "Managed Sherpa-onnx + Kokoro ready. Delete only removes the helper CLI install (models kept unless removed below)."
+	} else if sherpaExternal {
+		sherpaHint = "System Sherpa-onnx detected at " + sherpa + ". Managed Install still available; Delete only removes helper-owned installs."
+	}
 	out = append(out, ttsEngineInfo{
-		ID: "sherpa-kokoro", Label: "Sherpa-onnx / Kokoro", Installed: kokoroReady,
+		ID: "sherpa-kokoro", Label: "Sherpa-onnx / Kokoro",
+		Installed: kokoroReady || sherpa != "", Managed: sherpaManaged, External: sherpaExternal, Path: sherpa,
 		CanAudio: false, CanSpeak: false, Recommended: false,
 		Install: sherpaKokoroInstallHints(kokoroDir),
-		Hint:    "Higher-quality neural TTS (zh+en). Install sherpa-onnx CLI + Kokoro model; see control panel commands.",
+		Hint:    sherpaHint,
 	})
 	return out
 }
@@ -534,21 +537,8 @@ func kokoroModelsDir() string {
 	return filepath.Join(dataDir(), kokoroModelsRel)
 }
 
-func kokoroModelReady(dir string) bool {
-	// Accept any extracted kokoro-* folder with model.onnx
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), "kokoro-") {
-			continue
-		}
-		if fileExists(filepath.Join(dir, e.Name(), "model.onnx")) {
-			return true
-		}
-	}
-	return false
+func kokoroModelReady(_ string) bool {
+	return len(listInstalledKokoroIDs()) > 0
 }
 
 func sherpaKokoroInstallHints(kokoroDir string) []string {
@@ -592,11 +582,8 @@ func preferredAudioEngine() string {
 			return e.ID
 		}
 	}
-	// piper with models even if we skipped
-	if lookPath(piperBinName) != "" || fileExists(filepath.Join(dataDir(), "bin", piperBinName)) {
-		if len(listPiperVoices()) > 0 {
-			return "piper"
-		}
+	if bin, _ := resolvePiperBin(); bin != "" && len(listPiperVoices()) > 0 {
+		return "piper"
 	}
 	return ""
 }
@@ -864,9 +851,9 @@ func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoic
 		if v.Path == "" {
 			return nil, "", "piper", fmt.Errorf("no piper model installed; download one from the control panel")
 		}
-		bin := lookPath(piperBinName)
+		bin, _ := resolvePiperBin()
 		if bin == "" {
-			bin = filepath.Join(dataDir(), "bin", piperBinName)
+			return nil, "", "piper", fmt.Errorf("piper binary not found")
 		}
 		cmd := exec.Command(bin, "--model", v.Path, "--output_file", outPath)
 		cmd.Stdin = strings.NewReader(text)
@@ -1215,15 +1202,19 @@ func handleTTSVoices(w http.ResponseWriter, r *http.Request) {
 
 func handleTTSEngines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"os":              runtime.GOOS,
-		"engines":         listEngines(),
-		"audioEngine":     preferredAudioEngine(),
-		"speakControls":   preferredSpeakControls(),
-		"piperModelsDir":  piperModelsDir(),
-		"kokoroModelsDir": kokoroModelsDir(),
-		"models":          curatedPiperModels,
-		"installedPiper":  listPiperVoices(),
-		"newsUrl":         newsEndpointURL("/tts", "text={text}&lang={lang}"),
+		"os":               runtime.GOOS,
+		"engines":          listEngines(),
+		"audioEngine":      preferredAudioEngine(),
+		"speakControls":    preferredSpeakControls(),
+		"piperModelsDir":   piperModelsDir(),
+		"kokoroModelsDir":  kokoroModelsDir(),
+		"piperRuntimeDir":  piperRuntimeDir(),
+		"sherpaRuntimeDir": sherpaRuntimeDir(),
+		"models":           curatedPiperModels,
+		"kokoroModels":     curatedKokoroModels,
+		"installedPiper":   listPiperVoices(),
+		"installedKokoro":  listInstalledKokoroIDs(),
+		"newsUrl":          newsEndpointURL("/tts", "text={text}&lang={lang}"),
 	})
 }
 
@@ -1239,36 +1230,106 @@ func handleTTSModelDownload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid json: need {id}", http.StatusBadRequest)
 		return
 	}
-	var spec *piperModelSpec
-	for i := range curatedPiperModels {
-		if curatedPiperModels[i].ID == body.ID {
-			spec = &curatedPiperModels[i]
-			break
-		}
-	}
-	if spec == nil {
-		http.Error(w, "unknown model id", http.StatusBadRequest)
+	if err := beginTTSInstall(); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
 		return
 	}
-	dest := filepath.Join(piperModelsDir(), spec.ID+".onnx")
-	jsonURL := strings.TrimSuffix(spec.URL, ".onnx") + ".onnx.json"
-	jsonDest := dest + ".json"
-
-	appLogs.Emit("info", "tts", "downloading Piper model "+spec.ID)
-	if err := downloadFile(spec.URL, dest); err != nil {
+	defer endTTSInstall()
+	if err := installPiperModels([]string{body.ID}); err != nil {
 		appLogs.Emit("error", "tts", "model download failed: "+err.Error())
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
 	}
-	// config json is required by piper
-	if err := downloadFile(jsonURL, jsonDest); err != nil {
-		log.Printf("piper model json download: %v", err)
-	}
-	appLogs.Emit("info", "tts", "model saved: "+dest)
+	dest := filepath.Join(piperModelsDir(), body.ID+".onnx")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": "ok",
-		"id":     spec.ID,
+		"id":     body.ID,
 		"path":   dest,
+	})
+}
+
+func handleTTSInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Action string   `json:"action"` // engine | delete | packages
+		Engine string   `json:"engine"` // piper | sherpa-kokoro
+		IDs    []string `json:"ids"`
+		Remove []string `json:"remove"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	action := strings.TrimSpace(body.Action)
+	engine := strings.TrimSpace(body.Engine)
+	if action == "" {
+		action = "engine"
+	}
+	if err := beginTTSInstall(); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		return
+	}
+	defer endTTSInstall()
+
+	var err error
+	switch action {
+	case "engine":
+		switch engine {
+		case "piper":
+			err = installPiperEngine()
+		case "sherpa-kokoro":
+			err = installSherpaEngine()
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "engine must be piper or sherpa-kokoro"})
+			return
+		}
+	case "delete":
+		switch engine {
+		case "piper":
+			err = removePiperEngine()
+		case "sherpa-kokoro":
+			err = removeSherpaEngine()
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "engine must be piper or sherpa-kokoro"})
+			return
+		}
+	case "packages":
+		switch engine {
+		case "piper":
+			if len(body.Remove) > 0 {
+				err = removePiperModels(body.Remove)
+			}
+			if err == nil && len(body.IDs) > 0 {
+				err = installPiperModels(body.IDs)
+			}
+		case "sherpa-kokoro":
+			if len(body.Remove) > 0 {
+				err = removeKokoroModels(body.Remove)
+			}
+			if err == nil && len(body.IDs) > 0 {
+				err = installKokoroModels(body.IDs)
+			}
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "engine must be piper or sherpa-kokoro"})
+			return
+		}
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown action"})
+		return
+	}
+	if err != nil {
+		appLogs.Emit("error", "tts", action+" "+engine+" failed: "+err.Error())
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":              true,
+		"engines":         listEngines(),
+		"installedPiper":  listPiperVoices(),
+		"installedKokoro": listInstalledKokoroIDs(),
 	})
 }
 

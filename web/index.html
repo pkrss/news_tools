@@ -573,13 +573,17 @@
       font-size: 0.72rem;
       font-family: "JetBrains Mono", monospace;
     }
-    #langPacksSection.is-disabled {
+    #langPacksSection.is-disabled,
+    #piperPacksSection.is-disabled,
+    #kokoroPacksSection.is-disabled {
       opacity: 0.55;
       pointer-events: none;
     }
-    #packChangeHint:empty { display: none; }
+    #packChangeHint:empty,
+    #piperPackHint:empty,
+    #kokoroPackHint:empty { display: none; }
     .pack-item.is-hidden { display: none; }
-    #packSearch { margin-bottom: 0.75rem; }
+    #packSearch, #piperPackSearch, #kokoroPackSearch { margin-bottom: 0.75rem; }
     .url-box {
       display: flex;
       gap: 0.5rem;
@@ -710,12 +714,16 @@
 
     <details class="fold" open>
       <summary>TTS engines</summary>
-      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper). Sherpa-onnx/Kokoro install hints are listed below.</p>
+      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper). Use Install for Piper and Sherpa-onnx; Delete only removes helper-managed installs.</p>
       <div class="engine-list" id="engineList"></div>
       <p class="hint" id="audioEngineHint"></p>
       <div class="actions">
+        <button type="button" id="installPiperBtn">Install Piper engine</button>
+        <button type="button" id="installSherpaBtn">Install Sherpa-onnx</button>
         <button type="button" class="secondary" id="refreshEngines">Refresh engines</button>
       </div>
+      <p class="hint" style="margin-top:0.75rem">Piper runtime: <code id="piperRuntimeDir">~/.local/share/pkrss-helper/piper-runtime</code></p>
+      <p class="hint">Sherpa runtime: <code id="sherpaRuntimeDir">~/.local/share/pkrss-helper/sherpa-runtime</code></p>
     </details>
 
     <details class="fold" open id="winSpeechFold" hidden>
@@ -742,17 +750,37 @@
       <div id="winSpeechVoiceList"></div>
     </details>
 
-    <details class="fold" open>
-      <summary>Piper small models</summary>
-      <p class="hint">Optional neural voices. Install the Piper binary first, then download a model into <code id="piperDir">~/.local/share/pkrss-helper/piper</code>.</p>
-      <div id="modelList"></div>
-      <p class="hint" style="margin-top:0.75rem">Also see <a href="https://github.com/rhasspy/piper" target="_blank" rel="noopener">rhasspy/piper</a> and voice packs on Hugging Face.</p>
+    <details class="fold" open id="piperPacksSection">
+      <summary>Piper voice models</summary>
+      <p class="hint">Select Piper voices for <code id="piperDir">~/.local/share/pkrss-helper/piper</code>. Confirm installs new checks and removes unchecked models.</p>
+      <div class="field">
+        <label for="piperPackSearch">Search</label>
+        <input type="search" id="piperPackSearch" placeholder="Filter by name or id…" spellcheck="false" autocomplete="off" />
+      </div>
+      <div class="pack-grid" id="modelList"></div>
+      <p class="hint" id="piperPackHint" style="margin:0.75rem 0 0"></p>
+      <div class="actions" style="margin-top:0.75rem">
+        <button type="button" class="secondary" id="piperSelectAllBtn">Select all</button>
+        <button type="button" class="secondary" id="piperClearBtn">Deselect all</button>
+        <button type="button" id="piperConfirmBtn" disabled>Confirm</button>
+      </div>
     </details>
 
-    <details class="fold" open>
-      <summary>Sherpa-onnx / Kokoro</summary>
-      <p class="hint">Higher-quality offline neural TTS (Chinese + English). Install the CLI via pip, then unpack a Kokoro model into <code id="kokoroDir">~/.local/share/pkrss-helper/kokoro</code>. Use <strong>Copy install</strong> on the Sherpa-onnx / Kokoro engine card above.</p>
-      <p class="hint" style="margin-top:0.75rem">Recommended model: <code>kokoro-multi-lang-v1_0</code> (~340MB). Docs: <a href="https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html" target="_blank" rel="noopener">Kokoro models</a> · <a href="https://k2-fsa.github.io/sherpa/onnx/python/install.html" target="_blank" rel="noopener">sherpa-onnx install</a>.</p>
+    <details class="fold" open id="kokoroPacksSection">
+      <summary>Kokoro models</summary>
+      <p class="hint">Select Kokoro packs for <code id="kokoroDir">~/.local/share/pkrss-helper/kokoro</code> after installing Sherpa-onnx. Confirm installs new checks and removes unchecked models.</p>
+      <div class="field">
+        <label for="kokoroPackSearch">Search</label>
+        <input type="search" id="kokoroPackSearch" placeholder="Filter by name or id…" spellcheck="false" autocomplete="off" />
+      </div>
+      <div class="pack-grid" id="kokoroModelList"></div>
+      <p class="hint" id="kokoroPackHint" style="margin:0.75rem 0 0"></p>
+      <div class="actions" style="margin-top:0.75rem">
+        <button type="button" class="secondary" id="kokoroSelectAllBtn">Select all</button>
+        <button type="button" class="secondary" id="kokoroClearBtn">Deselect all</button>
+        <button type="button" id="kokoroConfirmBtn" disabled>Confirm</button>
+      </div>
+      <p class="hint" style="margin-top:0.75rem">Docs: <a href="https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html" target="_blank" rel="noopener">Kokoro models</a>.</p>
     </details>
     </div>
 
@@ -1138,6 +1166,13 @@
       "Installed",
       "Install Argos engine",
       "Delete Argos engine",
+      "Install Piper engine",
+      "Delete Piper engine",
+      "Install Sherpa-onnx",
+      "Delete Sherpa-onnx",
+      "Select all",
+      "Deselect all",
+      "Confirm",
     ];
     let uiI18nMap = null; // en → translated (null = English)
     let uiI18nNodes = []; // { node, en, kind: "text"|"attr", attr? }
@@ -1169,7 +1204,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #kokoroDir, #argosVenv, #apiHost, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #ttsAdvancedBody, #engineList, #modelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #kokoroDir, #piperRuntimeDir, #sherpaRuntimeDir, #argosVenv, #apiHost, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #piperPackHint, #kokoroPackHint, #ttsAdvancedBody, #engineList, #modelList, #kokoroModelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
       );
     }
 
@@ -1608,6 +1643,97 @@
       } catch { /* ignore */ }
     }
 
+    function engineBadge(e) {
+      if (e.managed) return { cls: "ok", text: e.id === "sherpa-kokoro" && !(lastEngines?.installedKokoro || []).length ? "CLI only" : "managed" };
+      if (e.external) return { cls: "warn", text: "external" };
+      if (e.installed) return { cls: "ok", text: "installed" };
+      return { cls: e.recommended ? "warn" : "", text: "not installed" };
+    }
+
+    function syncManagedEngineBtn(btn, eng, installLabel, deleteLabel) {
+      if (!btn) return;
+      btn.classList.remove("secondary", "danger");
+      if (eng && eng.managed) {
+        btn.dataset.mode = "delete";
+        btn.textContent = deleteLabel;
+        btn.disabled = false;
+        btn.classList.add("secondary");
+        btn.title = "Remove the helper-managed install only";
+      } else {
+        btn.dataset.mode = "install";
+        btn.textContent = installLabel;
+        btn.disabled = false;
+        btn.title = eng && eng.external
+          ? `System install at ${eng.path || "PATH"}; managed Install still available`
+          : "";
+      }
+    }
+
+    let installedPiperIds = new Set();
+    let installedKokoroIds = new Set();
+
+    function packDiffFrom(listSel, installedSet) {
+      const selected = new Set();
+      document.querySelectorAll(`${listSel} input[type="checkbox"]`).forEach((cb) => {
+        if (cb.checked) selected.add(cb.value);
+      });
+      const add = [...selected].filter((id) => !installedSet.has(id));
+      const remove = [...installedSet].filter((id) => !selected.has(id));
+      return { add, remove };
+    }
+
+    function syncPackHint(hintId, btnId, listSel, installedSet, disabledMsg) {
+      const hint = $(hintId);
+      const btn = $(btnId);
+      if (!hint || !btn) return;
+      if (disabledMsg) {
+        hint.textContent = disabledMsg;
+        btn.disabled = true;
+        return;
+      }
+      const { add, remove } = packDiffFrom(listSel, installedSet);
+      const parts = [];
+      if (add.length) parts.push(`add ${add.length}`);
+      if (remove.length) parts.push(`remove ${remove.length}`);
+      hint.textContent = parts.length ? `Pending: ${parts.join(", ")} model(s).` : "";
+      btn.disabled = !add.length && !remove.length;
+    }
+
+    function setPackChecks(listSel, installedSet, hintId, btnId, predicate) {
+      document.querySelectorAll(`${listSel} input[type="checkbox"]`).forEach((cb) => {
+        cb.checked = !!predicate(cb.value);
+      });
+      syncPackHint(hintId, btnId, listSel, installedSet);
+    }
+
+    function filterPackGrid(listId, searchId) {
+      const q = (($(searchId) && $(searchId).value) || "").trim().toLowerCase();
+      document.querySelectorAll(`#${listId} .pack-item`).forEach((el) => {
+        const hay = (el.dataset.search || "").toLowerCase();
+        el.classList.toggle("is-hidden", !!q && !hay.includes(q));
+      });
+    }
+
+    function renderPackGrid(listId, models, installedSet, enabled, onChange) {
+      const modelsEl = $(listId);
+      if (!modelsEl) return;
+      modelsEl.innerHTML = "";
+      (models || []).forEach((m) => {
+        const ready = installedSet.has(m.id);
+        const label = document.createElement("label");
+        label.className = "pack-item";
+        const meta = [m.lang, m.sizeHint].filter(Boolean).join(" · ");
+        label.dataset.search = `${m.label} ${m.id} ${meta}`;
+        label.innerHTML = `
+          <input type="checkbox" value="${escapeAttr(m.id)}" ${ready ? "checked" : ""} ${enabled ? "" : "disabled"} />
+          <span class="pack-label">${escapeHtml(m.label)}<span class="pack-id">${escapeHtml(m.id)}${meta ? " · " + escapeHtml(meta) : ""}</span></span>`;
+        modelsEl.appendChild(label);
+      });
+      modelsEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener("change", onChange);
+      });
+    }
+
     function renderEngines(data) {
       lastEngines = data;
       const list = $("engineList");
@@ -1615,15 +1741,16 @@
       (data.engines || []).forEach((e) => {
         const el = document.createElement("div");
         el.className = "engine";
-        const badgeClass = e.installed ? "ok" : (e.recommended ? "warn" : "");
-        const badgeText = e.installed ? "installed" : "not installed";
+        const badge = engineBadge(e);
         const caps = [
           e.canAudio ? "WAV audio" : null,
           e.canSpeak ? "local speak" : null,
           e.recommended ? "recommended" : null,
+          e.managed ? "helper-managed" : null,
+          e.external ? "system" : null,
         ].filter(Boolean).join(" · ");
         let install = "";
-        if (!e.installed && e.install && e.install.length) {
+        if (!e.installed && !e.managed && e.install && e.install.length && e.id !== "piper" && e.id !== "sherpa-kokoro") {
           install = `<pre>${e.install.map((c) => escapeHtml(c)).join("\n")}</pre>
             <div class="actions" style="margin-top:0.5rem">
               <button type="button" class="secondary" data-copy-install="${escapeAttr(e.id)}">Copy install</button>
@@ -1632,7 +1759,7 @@
         el.innerHTML = `
           <div class="engine-top">
             <h3>${escapeHtml(e.label)}</h3>
-            <span class="badge ${badgeClass}">${badgeText}</span>
+            <span class="badge ${badge.cls}">${badge.text}</span>
           </div>
           <p>${escapeHtml(e.hint || "")}${caps ? " · " + escapeHtml(caps) : ""}</p>
           ${install}`;
@@ -1653,26 +1780,45 @@
       $("audioEngineHint").textContent = `Active audio engine: ${ae}. OS: ${data.os || "?"}`;
       if (data.piperModelsDir) $("piperDir").textContent = data.piperModelsDir;
       if (data.kokoroModelsDir && $("kokoroDir")) $("kokoroDir").textContent = data.kokoroModelsDir;
+      if (data.piperRuntimeDir && $("piperRuntimeDir")) $("piperRuntimeDir").textContent = data.piperRuntimeDir;
+      if (data.sherpaRuntimeDir && $("sherpaRuntimeDir")) $("sherpaRuntimeDir").textContent = data.sherpaRuntimeDir;
       if (data.newsUrl) $("newsTtsUrl").value = data.newsUrl;
 
-      const installed = new Set((data.installedPiper || []).map((v) => v.id));
-      const models = $("modelList");
-      models.innerHTML = "";
-      (data.models || []).forEach((m) => {
-        const row = document.createElement("div");
-        row.className = "model-row";
-        const ready = installed.has(m.id);
-        row.innerHTML = `
-          <div>
-            <div>${escapeHtml(m.label)}</div>
-            <div class="model-meta">${escapeHtml(m.id)} · ${escapeHtml(m.lang)} · ${escapeHtml(m.sizeHint || "")}${ready ? " · ready" : ""}</div>
-          </div>
-          <button type="button" class="secondary" data-dl="${escapeAttr(m.id)}" ${ready ? "disabled" : ""}>${ready ? "Installed" : "Download"}</button>`;
-        models.appendChild(row);
+      const piperEng = (data.engines || []).find((e) => e.id === "piper") || {};
+      const sherpaEng = (data.engines || []).find((e) => e.id === "sherpa-kokoro") || {};
+      syncManagedEngineBtn($("installPiperBtn"), piperEng, "Install Piper engine", "Delete Piper engine");
+      syncManagedEngineBtn($("installSherpaBtn"), sherpaEng, "Install Sherpa-onnx", "Delete Sherpa-onnx");
+
+      installedPiperIds = new Set((data.installedPiper || []).map((v) => v.id));
+      installedKokoroIds = new Set(data.installedKokoro || []);
+      const piperOk = !!(piperEng.installed || piperEng.managed || piperEng.external);
+      const sherpaOk = !!(sherpaEng.managed || sherpaEng.external || sherpaEng.path);
+      if ($("piperPacksSection")) $("piperPacksSection").classList.toggle("is-disabled", !piperOk);
+      if ($("kokoroPacksSection")) $("kokoroPacksSection").classList.toggle("is-disabled", !sherpaOk);
+
+      renderPackGrid("modelList", data.models || [], installedPiperIds, piperOk, () => {
+        syncPackHint("piperPackHint", "piperConfirmBtn", "#modelList", installedPiperIds);
       });
-      models.querySelectorAll("[data-dl]").forEach((btn) => {
-        btn.addEventListener("click", () => downloadModel(btn.getAttribute("data-dl"), btn));
+      filterPackGrid("modelList", "piperPackSearch");
+      syncPackHint(
+        "piperPackHint",
+        "piperConfirmBtn",
+        "#modelList",
+        installedPiperIds,
+        piperOk ? "" : "Install the Piper engine first."
+      );
+
+      renderPackGrid("kokoroModelList", data.kokoroModels || [], installedKokoroIds, sherpaOk, () => {
+        syncPackHint("kokoroPackHint", "kokoroConfirmBtn", "#kokoroModelList", installedKokoroIds);
       });
+      filterPackGrid("kokoroModelList", "kokoroPackSearch");
+      syncPackHint(
+        "kokoroPackHint",
+        "kokoroConfirmBtn",
+        "#kokoroModelList",
+        installedKokoroIds,
+        sherpaOk ? "" : "Install Sherpa-onnx first."
+      );
     }
 
     function escapeHtml(s) {
@@ -1686,26 +1832,81 @@
       return escapeHtml(s).replace(/'/g, "&#39;");
     }
 
-    async function downloadModel(id, btn) {
-      if (!id) return;
-      btn.disabled = true;
-      btn.textContent = "Downloading…";
-      log(`Downloading Piper model ${id}…`);
+    async function ttsInstallAction(body) {
+      const r = await fetch(withApiKey("/tts/install"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || r.status);
+      return j;
+    }
+
+    async function runManagedEngineBtn(btn, engine, installLabel, deleteLabel) {
+      const mode = btn.dataset.mode || "install";
+      if (mode === "delete") {
+        if (!confirm(`Delete the helper-managed ${engine === "piper" ? "Piper" : "Sherpa-onnx"} install? Voice models are kept.`)) return;
+        try {
+          await withInstallProgress(
+            btn,
+            deleteLabel,
+            `Removing managed ${engine}…`,
+            async () => {
+              await ttsInstallAction({ action: "delete", engine });
+              log(`${deleteLabel} done`);
+            },
+            "Deleting",
+            "tts"
+          );
+        } catch (e) {
+          log("Engine delete failed: " + e.message);
+        }
+        await loadEngines().catch(() => {});
+        await loadVoices().catch(() => {});
+        return;
+      }
       try {
-        const r = await fetch(withApiKey("/tts/models/download"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id }),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || r.status);
-        log(`Model saved: ${j.path || id}`);
-        await loadEngines();
-        await loadVoices();
+        await withInstallProgress(
+          btn,
+          installLabel,
+          `Installing ${engine} — watch Logs (TTS filter)…`,
+          async () => {
+            await ttsInstallAction({ action: "engine", engine });
+            log(`${installLabel} done`);
+          },
+          "Installing",
+          "tts"
+        );
       } catch (e) {
-        log("Model download failed: " + e.message);
-        btn.disabled = false;
-        btn.textContent = "Download";
+        log("Engine install failed: " + e.message);
+      }
+      await loadEngines().catch(() => {});
+      await loadVoices().catch(() => {});
+    }
+
+    async function confirmModelPacks(engine, listSel, installedSet, confirmBtn, idleLabel) {
+      const { add, remove } = packDiffFrom(listSel, installedSet);
+      if (!add.length && !remove.length) return;
+      const parts = [];
+      if (add.length) parts.push(`add ${add.length}`);
+      if (remove.length) parts.push(`remove ${remove.length}`);
+      try {
+        await withInstallProgress(
+          confirmBtn,
+          idleLabel,
+          `Updating ${engine} models (${parts.join(", ")}) — watch Logs…`,
+          async () => {
+            await ttsInstallAction({ action: "packages", engine, ids: add, remove });
+            log(`${engine} models updated (${parts.join(", ")})`);
+            await loadEngines();
+            await loadVoices();
+          },
+          "Updating",
+          "tts"
+        );
+      } catch (e) {
+        log("Model update failed: " + e.message);
       }
     }
 
@@ -1974,6 +2175,40 @@
     $("refreshEngines").addEventListener("click", () => {
       loadEngines().then(loadVoices).catch((e) => log(e.message));
     });
+    if ($("installPiperBtn")) {
+      $("installPiperBtn").addEventListener("click", () => {
+        runManagedEngineBtn($("installPiperBtn"), "piper", "Install Piper engine", "Delete Piper engine");
+      });
+    }
+    if ($("installSherpaBtn")) {
+      $("installSherpaBtn").addEventListener("click", () => {
+        runManagedEngineBtn($("installSherpaBtn"), "sherpa-kokoro", "Install Sherpa-onnx", "Delete Sherpa-onnx");
+      });
+    }
+    if ($("piperPackSearch")) $("piperPackSearch").addEventListener("input", () => filterPackGrid("modelList", "piperPackSearch"));
+    if ($("kokoroPackSearch")) $("kokoroPackSearch").addEventListener("input", () => filterPackGrid("kokoroModelList", "kokoroPackSearch"));
+    if ($("piperSelectAllBtn")) {
+      $("piperSelectAllBtn").addEventListener("click", () => {
+        setPackChecks("#modelList", installedPiperIds, "piperPackHint", "piperConfirmBtn", () => true);
+      });
+      $("piperClearBtn").addEventListener("click", () => {
+        setPackChecks("#modelList", installedPiperIds, "piperPackHint", "piperConfirmBtn", () => false);
+      });
+      $("piperConfirmBtn").addEventListener("click", () => {
+        confirmModelPacks("piper", "#modelList", installedPiperIds, $("piperConfirmBtn"), "Confirm");
+      });
+    }
+    if ($("kokoroSelectAllBtn")) {
+      $("kokoroSelectAllBtn").addEventListener("click", () => {
+        setPackChecks("#kokoroModelList", installedKokoroIds, "kokoroPackHint", "kokoroConfirmBtn", () => true);
+      });
+      $("kokoroClearBtn").addEventListener("click", () => {
+        setPackChecks("#kokoroModelList", installedKokoroIds, "kokoroPackHint", "kokoroConfirmBtn", () => false);
+      });
+      $("kokoroConfirmBtn").addEventListener("click", () => {
+        confirmModelPacks("sherpa-kokoro", "#kokoroModelList", installedKokoroIds, $("kokoroConfirmBtn"), "Confirm");
+      });
+    }
     if ($("winSpeechRefresh")) {
       $("winSpeechRefresh").addEventListener("click", () => winSpeechAction("refresh"));
       $("winSpeechOpenSpeech").addEventListener("click", () => winSpeechAction("openSettings", "", "speech"));
@@ -2239,16 +2474,20 @@
       trOut.textContent += `[${ts}] ${msg}\n`;
       trOut.scrollTop = trOut.scrollHeight;
     }
-    function showTranslateLogs() {
+    function showCategoryLogs(category) {
       const tab = document.querySelector('.tabs [data-tab="logs"]');
       if (tab) tab.click();
-      const filter = $("logFilters") && $("logFilters").querySelector('[data-filter="translate"]');
+      const filter = $("logFilters") && $("logFilters").querySelector(`[data-filter="${category}"]`);
       if (filter) filter.click();
       logPaused = false;
       if ($("pauseLiveLog")) $("pauseLiveLog").textContent = "Pause";
     }
-    function withInstallProgress(btn, idleLabel, startMsg, work, busyWord) {
+    function showTranslateLogs() {
+      showCategoryLogs("translate");
+    }
+    function withInstallProgress(btn, idleLabel, startMsg, work, busyWord, logCategory) {
       const word = busyWord || "Installing";
+      const cat = logCategory || "translate";
       btn.disabled = true;
       const t0 = Date.now();
       const tick = setInterval(() => {
@@ -2256,8 +2495,9 @@
         btn.textContent = `${word}… ${s}s · Logs`;
       }, 1000);
       btn.textContent = `${word}… 0s · Logs`;
-      trLog(startMsg);
-      showTranslateLogs();
+      if (cat === "tts") log(startMsg);
+      else trLog(startMsg);
+      showCategoryLogs(cat);
       return Promise.resolve()
         .then(work)
         .finally(() => {
