@@ -180,7 +180,7 @@ func piperArchiveURL() (url, filename string, err error) {
 
 func sherpaArchiveURL() (url, filename string, err error) {
 	base := "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + sherpaReleaseTag + "/"
-	ver := strings.TrimPrefix(sherpaReleaseTag, "v")
+	ver := sherpaReleaseTag // assets use tag with leading "v"
 	switch runtime.GOOS {
 	case "linux":
 		switch runtime.GOARCH {
