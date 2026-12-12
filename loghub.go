@@ -66,7 +66,7 @@ func (h *logHub) Emit(level, category, message string) {
 		return
 	}
 	entry := LogEntry{
-		Time:     time.Now().Format("15:04:05.000"),
+		Time:     time.Now().Format("01-02 15:04:05.000"),
 		Level:    level,
 		Category: category,
 		Message:  message,
