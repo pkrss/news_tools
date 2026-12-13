@@ -88,7 +88,7 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=` (`s
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Notify + Logs) |
+| `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Lyrics + Logs) |
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{…, notifyEnabled, notifyLyrics, notifyShowTranslation, …}` |
 | `/api/status` | GET | Settings + challenge state |
