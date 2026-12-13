@@ -16,6 +16,7 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 )
 
@@ -528,7 +529,10 @@ func (b *cfBrowser) ensureHostTabLocked(host, origin string) (context.Context, e
 	}
 	b.dropTabLocked(host)
 
-	tabCtx, tabCancel := chromedp.NewContext(b.browserCtx)
+	tabCtx, tabCancel, err := b.newHostTabLocked()
+	if err != nil {
+		return nil, err
+	}
 	if err := chromedp.Run(tabCtx,
 		network.Enable(),
 		chromedp.ActionFunc(hideWebdriver),
@@ -542,11 +546,39 @@ func (b *cfBrowser) ensureHostTabLocked(host, origin string) (context.Context, e
 	return tabCtx, nil
 }
 
+// newHostTabLocked creates a tab; with challengeFrontDisplay off, use background
+// so Chrome does not raise itself when opening the verification page.
+func (b *cfBrowser) newHostTabLocked() (context.Context, context.CancelFunc, error) {
+	if !appSettings.get().ChallengeFrontDisplay {
+		var tid target.ID
+		err := chromedp.Run(b.browserCtx, chromedp.ActionFunc(func(ctx context.Context) error {
+			id, err := target.CreateTarget("about:blank").WithBackground(true).Do(ctx)
+			if err != nil {
+				return err
+			}
+			tid = id
+			return nil
+		}))
+		if err != nil {
+			return nil, nil, err
+		}
+		tabCtx, tabCancel := chromedp.NewContext(b.browserCtx, chromedp.WithTargetID(tid))
+		return tabCtx, tabCancel, nil
+	}
+	tabCtx, tabCancel := chromedp.NewContext(b.browserCtx)
+	return tabCtx, tabCancel, nil
+}
+
 // fetchInPersistentChrome navigates for the feed body (no window.fetch).
 // Human prompt only while the document still shows a CF challenge.
 func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar, state *challengeState) (*browserFetchResult, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
+	// Keep focus on the user's current window for the whole Chrome session when
+	// front display is off (launch, new tab, and Navigate all tend to raise).
+	stopFocus := beginChallengeFocusGuard()
+	defer func() { stopFocus() }()
 
 	if err := b.ensureLocked(); err != nil {
 		return nil, err
@@ -590,6 +622,9 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 	if state != nil {
 		state.begin(targetURL)
 	}
+	// Refresh focus restore: Navigate for human verify often raises Chrome again.
+	stopFocus()
+	stopFocus = beginChallengeFocusGuard()
 	appLogs.Emit("info", "proxy", "Cloudflare: need human verify · "+targetURL)
 
 	var result *browserFetchResult
@@ -627,6 +662,8 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 	if state != nil {
 		state.begin(targetURL)
 	}
+	stopFocus := beginChallengeFocusGuard()
+	defer stopFocus()
 	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), chromeAllocatorOpts()...)
 	defer allocCancel()
 	taskCtx, taskCancel := chromedp.NewContext(allocCtx, chromedp.WithErrorf(chromedpErrorf(targetURL)))

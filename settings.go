@@ -29,6 +29,7 @@ type Settings struct {
 	TTSEnabled                  bool            `json:"ttsEnabled"`
 	HumanInteract               bool            `json:"humanInteract"`
 	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
+	ChallengeFrontDisplay       bool            `json:"challengeFrontDisplay"`
 	ChallengeCloseDelaySec      int             `json:"challengeCloseDelaySec"`
 	CorsBlacklistEnabled        bool            `json:"corsBlacklistEnabled"`
 	CorsWhitelistEnabled        bool            `json:"corsWhitelistEnabled"`
@@ -61,6 +62,7 @@ func defaultSettings() Settings {
 		TTSEnabled:                  true,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
+		ChallengeFrontDisplay:       true,
 		ChallengeCloseDelaySec:      3,
 		CorsBlacklistEnabled:        false,
 		CorsWhitelistEnabled:        false,
@@ -347,6 +349,10 @@ func newSettingsStore() *settingsStore {
 			s.ChallengeCloseDelaySec = 3
 			dirty = true
 		}
+		if _, has := raw["challengeFrontDisplay"]; !has {
+			s.ChallengeFrontDisplay = true
+			dirty = true
+		}
 		if _, has := raw["corsEnabled"]; !has {
 			s.CorsEnabled = true
 			dirty = true
@@ -452,6 +458,7 @@ func (s Settings) summary() string {
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
+		"challengeFrontDisplay=" + strconv.FormatBool(s.ChallengeFrontDisplay),
 		"challengeCloseDelaySec=" + strconv.Itoa(s.ChallengeCloseDelaySec),
 	}
 	switch {
