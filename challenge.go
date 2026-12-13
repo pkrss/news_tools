@@ -469,6 +469,29 @@ func (b *cfBrowser) dropTabLocked(host string) {
 	delete(b.tabs, host)
 }
 
+func challengeCloseDelay() time.Duration {
+	sec := appSettings.get().ChallengeCloseDelaySec
+	if sec < 0 {
+		sec = 0
+	}
+	if sec > 60 {
+		sec = 60
+	}
+	return time.Duration(sec) * time.Second
+}
+
+// finishHumanTabLocked waits the configured delay, then closes the host tab
+// (and quits Chrome if no tabs remain). Caller must hold b.mu.
+func (b *cfBrowser) finishHumanTabLocked(host string) {
+	if d := challengeCloseDelay(); d > 0 {
+		time.Sleep(d)
+	}
+	b.dropTabLocked(host)
+	if len(b.tabs) == 0 {
+		b.resetLocked()
+	}
+}
+
 func (b *cfBrowser) ensureHostTabLocked(host, origin string) (context.Context, error) {
 	if tab, ok := b.tabs[host]; ok && tab.Err() == nil {
 		return tab, nil
@@ -551,8 +574,6 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 		syncCookies(ctx, jar, targetURL)
 		result = fr
 		appLogs.Emit("info", "proxy", "Cloudflare: human verification completed · status="+fmt.Sprintf("%d", fr.StatusCode))
-		_ = chromedp.Navigate(origin).Do(ctx)
-		_ = waitPageClear(ctx, time.Now().Add(30*time.Second))
 		return nil
 	}))
 
@@ -563,11 +584,9 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 			state.end("")
 		}
 	}
+	// Success or fail: brief delay so the result is visible, then close the tab.
+	b.finishHumanTabLocked(host)
 	if err != nil {
-		b.dropTabLocked(host)
-		if b.browserCtx != nil && b.browserCtx.Err() != nil {
-			b.resetLocked()
-		}
 		return nil, err
 	}
 	return result, nil
@@ -606,6 +625,9 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 		} else {
 			state.end("")
 		}
+	}
+	if d := challengeCloseDelay(); d > 0 {
+		time.Sleep(d)
 	}
 	return err
 }

@@ -90,7 +90,7 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=` (`s
 |------|--------|--------|
 | `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Logs) |
 | `/health` | GET | Liveness |
-| `/api/settings` | GET/POST | `{apiPrefix, apiKey, adminUser, adminPassword, humanInteract, chromeFetchAfterChallenge, corsBlacklistEnabled, corsWhitelistEnabled, corsBlacklist, corsWhitelist, corsBlockServerErrorEnabled, corsBlockServerErrorHours, corsBlockServerErrorList, corsBlockHumanFailEnabled, corsBlockHumanFailHours, corsBlockHumanFailList, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
+| `/api/settings` | GET/POST | `{apiPrefix, apiKey, adminUser, adminPassword, humanInteract, chromeFetchAfterChallenge, challengeCloseDelaySec, corsBlacklistEnabled, corsWhitelistEnabled, corsBlacklist, corsWhitelist, corsBlockServerErrorEnabled, corsBlockServerErrorHours, corsBlockServerErrorList, corsBlockHumanFailEnabled, corsBlockHumanFailHours, corsBlockHumanFailList, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
 | `/api/status` | GET | Settings + challenge state |
 | `/api/local-ips` | GET | Local IPv4 addresses for API host picker |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |

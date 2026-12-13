@@ -29,6 +29,7 @@ type Settings struct {
 	TTSEnabled                  bool            `json:"ttsEnabled"`
 	HumanInteract               bool            `json:"humanInteract"`
 	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
+	ChallengeCloseDelaySec      int             `json:"challengeCloseDelaySec"`
 	CorsBlacklistEnabled        bool            `json:"corsBlacklistEnabled"`
 	CorsWhitelistEnabled        bool            `json:"corsWhitelistEnabled"`
 	CorsBlacklist               []string        `json:"corsBlacklist"`
@@ -56,6 +57,7 @@ func defaultSettings() Settings {
 		TTSEnabled:                  true,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
+		ChallengeCloseDelaySec:      3,
 		CorsBlacklistEnabled:        false,
 		CorsWhitelistEnabled:        false,
 		CorsBlacklist:               nil,
@@ -127,6 +129,12 @@ func normalizeSettings(s Settings) Settings {
 	out.CorsBlockHumanFailHours = clampBlockHours(out.CorsBlockHumanFailHours)
 	out.CorsBlockServerErrorList = normalizeTempBlocks(out.CorsBlockServerErrorList)
 	out.CorsBlockHumanFailList = normalizeTempBlocks(out.CorsBlockHumanFailList)
+	if out.ChallengeCloseDelaySec < 0 {
+		out.ChallengeCloseDelaySec = 0
+	}
+	if out.ChallengeCloseDelaySec > 60 {
+		out.ChallengeCloseDelaySec = 60
+	}
 	if out.RateLimitPerMinute <= 0 {
 		out.RateLimitPerMinute = 60
 	}
@@ -327,6 +335,10 @@ func newSettingsStore() *settingsStore {
 			s.ChromeFetchAfterChallenge = true
 			dirty = true
 		}
+		if _, has := raw["challengeCloseDelaySec"]; !has {
+			s.ChallengeCloseDelaySec = 3
+			dirty = true
+		}
 		if _, has := raw["corsEnabled"]; !has {
 			s.CorsEnabled = true
 			dirty = true
@@ -430,6 +442,7 @@ func (s Settings) summary() string {
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
+		"challengeCloseDelaySec=" + strconv.Itoa(s.ChallengeCloseDelaySec),
 	}
 	switch {
 	case s.CorsWhitelistEnabled:

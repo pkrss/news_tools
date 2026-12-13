@@ -1013,7 +1013,7 @@
 
     <details class="fold" open>
       <summary>Human interaction</summary>
-      <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. With Chrome fetch on, one Chrome stays open with a parked origin tab; later polls silent-fetch (~30 min cache) and only re-prompt when clearance expires.</p>
+      <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. After verify, the tab closes after a short delay (configurable). Profile cookies + feed cache (~30 min) allow silent reuse until clearance expires.</p>
       <div class="row">
         <div>
           <label for="humanInteract">Allow human verification</label>
@@ -1032,6 +1032,16 @@
         <label class="switch" title="Fetch inside Chrome after Cloudflare">
           <input type="checkbox" id="chromeFetchAfterChallenge" checked />
           <span></span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <label for="challengeCloseDelaySec">Close browser after verify</label>
+          <span class="desc">Seconds to wait after success or fail before closing the Chrome tab (0 = immediate). Default 3.</span>
+        </div>
+        <label class="hours-inline" for="challengeCloseDelaySec" title="Close delay in seconds">
+          <input type="number" id="challengeCloseDelaySec" min="0" max="60" step="1" value="3" />
+          <span>sec</span>
         </label>
       </div>
       <div class="challenge" id="challengeBox">
@@ -1498,6 +1508,9 @@
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
       if (typeof s.chromeFetchAfterChallenge === "boolean") $("chromeFetchAfterChallenge").checked = s.chromeFetchAfterChallenge;
+      if (typeof s.challengeCloseDelaySec === "number" && s.challengeCloseDelaySec >= 0) {
+        $("challengeCloseDelaySec").value = String(s.challengeCloseDelaySec);
+      }
       if (typeof s.corsBlacklistEnabled === "boolean") $("corsBlacklistEnabled").checked = s.corsBlacklistEnabled;
       if (typeof s.corsWhitelistEnabled === "boolean") $("corsWhitelistEnabled").checked = s.corsWhitelistEnabled;
       if (Array.isArray(s.corsBlacklist)) $("corsBlacklist").value = formatHostList(s.corsBlacklist);
@@ -1539,6 +1552,10 @@
         ttsEnabled: !!$("ttsEnabled").checked,
         humanInteract: !!$("humanInteract").checked,
         chromeFetchAfterChallenge: !!$("chromeFetchAfterChallenge").checked,
+        challengeCloseDelaySec: (() => {
+          const n = parseInt($("challengeCloseDelaySec").value, 10);
+          return Number.isFinite(n) && n >= 0 ? Math.min(n, 60) : 3;
+        })(),
         corsBlacklistEnabled: !!$("corsBlacklistEnabled").checked,
         corsWhitelistEnabled: !!$("corsWhitelistEnabled").checked,
         corsBlacklist: parseHostList($("corsBlacklist").value),
@@ -1631,6 +1648,9 @@
           }
           if (typeof j.settings.chromeFetchAfterChallenge === "boolean") {
             $("chromeFetchAfterChallenge").checked = j.settings.chromeFetchAfterChallenge;
+          }
+          if (typeof j.settings.challengeCloseDelaySec === "number" && j.settings.challengeCloseDelaySec >= 0) {
+            $("challengeCloseDelaySec").value = String(j.settings.challengeCloseDelaySec);
           }
           if (Array.isArray(j.settings.corsBlockServerErrorList)) {
             corsBlockServerErrorList = normalizeTempBlockList(j.settings.corsBlockServerErrorList);
@@ -2140,6 +2160,7 @@
     $("ttsEnabled").addEventListener("change", saveSettings);
     $("humanInteract").addEventListener("change", saveSettings);
     $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
+    $("challengeCloseDelaySec").addEventListener("change", saveSettings);
     $("corsBlacklistEnabled").addEventListener("change", () => {
       if ($("corsBlacklistEnabled").checked) $("corsWhitelistEnabled").checked = false;
       syncCorsFilterFields();
