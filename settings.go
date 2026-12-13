@@ -46,6 +46,7 @@ type Settings struct {
 	ProxyURL                    string          `json:"proxyURL"`
 	NotifyEnabled               bool            `json:"notifyEnabled"`
 	NotifyLyrics                bool            `json:"notifyLyrics"`
+	NotifyAlwaysOnTop           bool            `json:"notifyAlwaysOnTop"`
 	NotifyShowTranslation       bool            `json:"notifyShowTranslation"`
 }
 
@@ -77,6 +78,7 @@ func defaultSettings() Settings {
 		ProxyURL:                    "",
 		NotifyEnabled:               false,
 		NotifyLyrics:                true,
+		NotifyAlwaysOnTop:           false,
 		NotifyShowTranslation:       false,
 	}
 }
@@ -477,6 +479,7 @@ func (s Settings) summary() string {
 	parts = append(parts,
 		"notify="+strconv.FormatBool(s.NotifyEnabled),
 		"lyrics="+strconv.FormatBool(s.NotifyLyrics),
+		"lyricsTop="+strconv.FormatBool(s.NotifyAlwaysOnTop),
 		"notifyTr="+strconv.FormatBool(s.NotifyShowTranslation),
 	)
 	return strings.Join(parts, " ")

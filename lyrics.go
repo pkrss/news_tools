@@ -92,7 +92,7 @@ func (h *lyricsHub) syncFromSettings(s Settings) {
 		h.window.close()
 		return
 	}
-	// Window opens lazily on first show.
+	h.window.applyAlwaysOnTop(s.NotifyAlwaysOnTop)
 }
 
 func (h *lyricsHub) subscribe() *lyricsClient {
@@ -135,6 +135,7 @@ func handleLyricsConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":      s.NotifyEnabled,
 		"lyrics":       s.NotifyLyrics,
+		"alwaysOnTop":  s.NotifyAlwaysOnTop,
 		"translation":  s.NotifyShowTranslation,
 		"endpoint":     "http://127.0.0.1:18080/lyrics",
 		"overlay":      "http://127.0.0.1:18080/lyrics-overlay.html",

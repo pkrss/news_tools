@@ -115,7 +115,23 @@ func (w *lyricsWindow) ensureOpen() {
 		}
 		appLogs.Emit("info", "notify", "lyrics window closed")
 	}()
-	go w.promoteAlwaysOnTop()
+	if appSettings.get().NotifyAlwaysOnTop {
+		go w.promoteAlwaysOnTop()
+	}
+}
+
+func (w *lyricsWindow) applyAlwaysOnTop(on bool) {
+	w.mu.Lock()
+	alive := w.cmd != nil
+	w.mu.Unlock()
+	if !alive {
+		return
+	}
+	if on {
+		go w.promoteAlwaysOnTop()
+		return
+	}
+	_ = tryLyricsClearAlwaysOnTop()
 }
 
 func (w *lyricsWindow) close() {
@@ -146,19 +162,34 @@ func (w *lyricsWindow) promoteAlwaysOnTop() {
 }
 
 func tryLyricsAlwaysOnTop() bool {
+	return setLyricsAbove(true)
+}
+
+func tryLyricsClearAlwaysOnTop() bool {
+	return setLyricsAbove(false)
+}
+
+func setLyricsAbove(above bool) bool {
 	switch runtime.GOOS {
 	case "linux":
-		return lyricsAlwaysOnTopLinux()
+		return lyricsAlwaysOnTopLinux(above)
 	case "darwin":
+		if !above {
+			return false
+		}
 		return lyricsAlwaysOnTopDarwin()
 	case "windows":
-		return lyricsAlwaysOnTopWindows()
+		return lyricsAlwaysOnTopWindows(above)
 	default:
 		return false
 	}
 }
 
-func lyricsAlwaysOnTopLinux() bool {
+func lyricsAlwaysOnTopLinux(above bool) bool {
+	action := "add,above"
+	if !above {
+		action = "remove,above"
+	}
 	// Prefer wmctrl when present; else xprop _NET_CLIENT_LIST walk.
 	if _, err := exec.LookPath("wmctrl"); err == nil {
 		out, err := exec.Command("wmctrl", "-l").Output()
@@ -172,11 +203,14 @@ func lyricsAlwaysOnTopLinux() bool {
 					continue
 				}
 				id := fields[0]
-				if exec.Command("wmctrl", "-i", "-r", id, "-b", "add,above").Run() == nil {
+				if exec.Command("wmctrl", "-i", "-r", id, "-b", action).Run() == nil {
 					return true
 				}
 			}
 		}
+	}
+	if !above {
+		return false
 	}
 	if _, err := exec.LookPath("xprop"); err != nil {
 		return false
@@ -237,14 +271,17 @@ end tell`
 	return exec.Command("osascript", "-e", script).Run() == nil
 }
 
-func lyricsAlwaysOnTopWindows() bool {
+func lyricsAlwaysOnTopWindows(above bool) bool {
+	insertAfter := "-1" // HWND_TOPMOST
+	if !above {
+		insertAfter = "-2" // HWND_NOTOPMOST
+	}
 	ps := `
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class LyricsWin {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-  public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
   public const uint SWP_NOMOVE = 0x0002;
   public const uint SWP_NOSIZE = 0x0001;
   public const uint SWP_SHOWWINDOW = 0x0040;
@@ -252,7 +289,7 @@ public class LyricsWin {
 "@
 $p = Get-Process -Name chrome,msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*PKRSS Lyrics*' } | Select-Object -First 1
 if ($null -eq $p) { exit 1 }
-[LyricsWin]::SetWindowPos($p.MainWindowHandle, [LyricsWin]::HWND_TOPMOST, 0, 0, 0, 0, [LyricsWin]::SWP_NOMOVE -bor [LyricsWin]::SWP_NOSIZE -bor [LyricsWin]::SWP_SHOWWINDOW) | Out-Null
+[LyricsWin]::SetWindowPos($p.MainWindowHandle, [IntPtr]` + insertAfter + `, 0, 0, 0, 0, [LyricsWin]::SWP_NOMOVE -bor [LyricsWin]::SWP_NOSIZE -bor [LyricsWin]::SWP_SHOWWINDOW) | Out-Null
 `
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps)
 	return cmd.Run() == nil

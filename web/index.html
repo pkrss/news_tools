@@ -1124,10 +1124,20 @@
       <div class="row">
         <div>
           <label for="notifyLyrics">Show lyrics window</label>
-          <span class="desc">Frameless always-on-top lyrics overlay (Chrome app window).</span>
+          <span class="desc">Frameless lyrics overlay (Chrome app window).</span>
         </div>
         <label class="switch" title="Show lyrics window">
           <input type="checkbox" id="notifyLyrics" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <label for="notifyAlwaysOnTop">Always on top</label>
+          <span class="desc">Keep the lyrics window above other windows.</span>
+        </div>
+        <label class="switch" title="Always on top">
+          <input type="checkbox" id="notifyAlwaysOnTop" />
           <span></span>
         </label>
       </div>
@@ -1576,6 +1586,7 @@
       if (typeof s.proxyURL === "string") $("proxyURL").value = s.proxyURL;
       if (typeof s.notifyEnabled === "boolean") $("notifyEnabled").checked = s.notifyEnabled;
       if (typeof s.notifyLyrics === "boolean") $("notifyLyrics").checked = s.notifyLyrics;
+      if (typeof s.notifyAlwaysOnTop === "boolean") $("notifyAlwaysOnTop").checked = s.notifyAlwaysOnTop;
       if (typeof s.notifyShowTranslation === "boolean") $("notifyShowTranslation").checked = s.notifyShowTranslation;
       adminAuthWasOn = !!(s.adminUser || s.adminPassword);
       syncCorsFilterFields();
@@ -1618,6 +1629,7 @@
         proxyURL: ($("proxyURL").value || "").trim(),
         notifyEnabled: !!$("notifyEnabled").checked,
         notifyLyrics: !!$("notifyLyrics").checked,
+        notifyAlwaysOnTop: !!$("notifyAlwaysOnTop").checked,
         notifyShowTranslation: !!$("notifyShowTranslation").checked,
       };
     }
@@ -2242,6 +2254,7 @@
     $("proxyURL").addEventListener("change", saveSettings);
     $("notifyEnabled").addEventListener("change", saveSettings);
     $("notifyLyrics").addEventListener("change", saveSettings);
+    $("notifyAlwaysOnTop").addEventListener("change", saveSettings);
     $("notifyShowTranslation").addEventListener("change", saveSettings);
     $("btnLyricsPreview").addEventListener("click", async () => {
       try {
