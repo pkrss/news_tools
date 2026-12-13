@@ -340,6 +340,20 @@ func main() {
 	mux.HandleFunc("/translate", wrapAPI(handleTranslate))
 	mux.HandleFunc("/translate/engines", wrapAPI(handleTranslateEngines))
 	mux.HandleFunc("/translate/install", wrapAPI(handleTranslateInstall))
+	// Desktop lyrics companion (no apiKey; gated by NotifyEnabled).
+	mux.HandleFunc("/lyrics", withCORS(withRateLimit(handleLyrics)))
+	mux.HandleFunc("/lyrics/config", withCORS(handleLyricsConfig))
+	mux.HandleFunc("/lyrics/preview", withCORS(withAdminAuth(handleLyricsPreview)))
+	mux.HandleFunc("/lyrics/ws", handleLyricsWS)
+	mux.HandleFunc("/lyrics-overlay.html", func(w http.ResponseWriter, r *http.Request) {
+		b, err := webFS.ReadFile("web/lyrics-overlay.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(b)
+	})
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
 		log.Fatal(err)

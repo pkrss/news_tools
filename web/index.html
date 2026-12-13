@@ -640,6 +640,7 @@
       <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
       <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="network">Network</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="notify">Notify</button>
       <button type="button" role="tab" aria-selected="false" data-tab="demo">DEMO</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
       <button type="button" role="tab" aria-selected="false" data-tab="about">About</button>
@@ -1106,6 +1107,48 @@
     </details>
     </div>
 
+    <div class="panel" id="panel-notify" role="tabpanel">
+    <details class="fold" open>
+      <summary>Desktop speech notify</summary>
+      <p class="hint">When enabled, news.pkrss.com speech notifications are handled here as a transparent desktop lyrics window instead of the browser system notification. Requires Chrome/Chromium.</p>
+      <div class="row">
+        <div>
+          <label for="notifyEnabled">Enable notify intercept</label>
+          <span class="desc">Accept <code>POST /lyrics</code> from the news page and open the lyrics overlay.</span>
+        </div>
+        <label class="switch" title="Enable notify intercept">
+          <input type="checkbox" id="notifyEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <label for="notifyLyrics">Show lyrics window</label>
+          <span class="desc">Frameless always-on-top lyrics overlay (Chrome app window).</span>
+        </div>
+        <label class="switch" title="Show lyrics window">
+          <input type="checkbox" id="notifyLyrics" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <label for="notifyShowTranslation">Show translation</label>
+          <span class="desc">Second line for bilingual learning when the news page has a translation.</span>
+        </div>
+        <label class="switch" title="Show translation line">
+          <input type="checkbox" id="notifyShowTranslation" />
+          <span></span>
+        </label>
+      </div>
+      <div class="btn-row" style="margin-top:1rem">
+        <button type="button" class="secondary" id="btnLyricsPreview">Preview lyrics</button>
+        <button type="button" class="secondary" id="btnLyricsHide">Hide lyrics</button>
+      </div>
+      <p class="hint" style="margin-top:0.85rem">News must enable Tools → Speak → system notification. Helper endpoints: <code>/lyrics/config</code>, <code>/lyrics</code>, overlay <code>/lyrics-overlay.html</code>.</p>
+    </details>
+    </div>
+
     <div class="panel" id="panel-demo" role="tabpanel">
       <div class="demo-toolbar">
         <button type="button" class="secondary" id="demoFullscreen">Fullscreen</button>
@@ -1531,6 +1574,9 @@
       }
       if (typeof s.proxyEnabled === "boolean") $("proxyEnabled").checked = s.proxyEnabled;
       if (typeof s.proxyURL === "string") $("proxyURL").value = s.proxyURL;
+      if (typeof s.notifyEnabled === "boolean") $("notifyEnabled").checked = s.notifyEnabled;
+      if (typeof s.notifyLyrics === "boolean") $("notifyLyrics").checked = s.notifyLyrics;
+      if (typeof s.notifyShowTranslation === "boolean") $("notifyShowTranslation").checked = s.notifyShowTranslation;
       adminAuthWasOn = !!(s.adminUser || s.adminPassword);
       syncCorsFilterFields();
       syncNetworkFields();
@@ -1570,6 +1616,9 @@
         rateLimitPerMinute: Number.isFinite(rpm) && rpm > 0 ? rpm : 60,
         proxyEnabled: !!$("proxyEnabled").checked,
         proxyURL: ($("proxyURL").value || "").trim(),
+        notifyEnabled: !!$("notifyEnabled").checked,
+        notifyLyrics: !!$("notifyLyrics").checked,
+        notifyShowTranslation: !!$("notifyShowTranslation").checked,
       };
     }
 
@@ -2191,6 +2240,35 @@
     $("rateLimitPerMinute").addEventListener("change", saveSettings);
     $("proxyEnabled").addEventListener("change", () => { syncNetworkFields(); saveSettings(); });
     $("proxyURL").addEventListener("change", saveSettings);
+    $("notifyEnabled").addEventListener("change", saveSettings);
+    $("notifyLyrics").addEventListener("change", saveSettings);
+    $("notifyShowTranslation").addEventListener("change", saveSettings);
+    $("btnLyricsPreview").addEventListener("click", async () => {
+      try {
+        await saveSettings();
+        const r = await fetch("/lyrics/preview", { method: "POST" });
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}));
+          log("Lyrics preview failed: " + (j.message || j.error || r.status));
+          return;
+        }
+        log("Lyrics preview sent");
+      } catch (e) {
+        log("Lyrics preview failed: " + e.message);
+      }
+    });
+    $("btnLyricsHide").addEventListener("click", async () => {
+      try {
+        await fetch("/lyrics", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "hide" }),
+        });
+        log("Lyrics hidden");
+      } catch (e) {
+        log("Lyrics hide failed: " + e.message);
+      }
+    });
     $("ttsLang").addEventListener("change", refreshVoiceSelect);
     $("clearLog").addEventListener("click", () => { logEl.textContent = ""; });
     $("refreshEngines").addEventListener("click", () => {

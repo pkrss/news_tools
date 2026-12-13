@@ -88,9 +88,9 @@ Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=` (`s
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Logs) |
+| `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Notify + Logs) |
 | `/health` | GET | Liveness |
-| `/api/settings` | GET/POST | `{apiPrefix, apiKey, adminUser, adminPassword, humanInteract, chromeFetchAfterChallenge, challengeCloseDelaySec, corsBlacklistEnabled, corsWhitelistEnabled, corsBlacklist, corsWhitelist, corsBlockServerErrorEnabled, corsBlockServerErrorHours, corsBlockServerErrorList, corsBlockHumanFailEnabled, corsBlockHumanFailHours, corsBlockHumanFailList, rateLimitEnabled, rateLimitPerMinute, proxyEnabled, proxyURL}` |
+| `/api/settings` | GET/POST | `{…, notifyEnabled, notifyLyrics, notifyShowTranslation, …}` |
 | `/api/status` | GET | Settings + challenge state |
 | `/api/local-ips` | GET | Local IPv4 addresses for API host picker |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
@@ -108,3 +108,7 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/translate` | GET/POST | `{q\|text, source?, target, split?}` or `{items:[…]}` |
 | `/translate/engines` | GET | Argos status + install hints + available packs |
 | `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |
+| `/lyrics/config` | GET | `{enabled, lyrics, translation}` — news page probes this (no apiKey) |
+| `/lyrics` | GET/POST | Desktop lyrics state; POST `{action:"show"\|"update"\|"hide", title, line, lineTr, text, charIndex, charLen}` |
+| `/lyrics/ws` | WS | Live lyrics stream for the overlay window |
+| `/lyrics-overlay.html` | GET | Transparent karaoke overlay (Chrome `--app` window) |

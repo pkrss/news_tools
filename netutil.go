@@ -155,6 +155,8 @@ func withServiceGate(next http.HandlerFunc) http.HandlerFunc {
 			enabled, name = s.TranslateEnabled, "translate"
 		case path == "/tts" || strings.HasPrefix(path, "/tts/"):
 			enabled, name = s.TTSEnabled, "tts"
+		case path == "/lyrics" || strings.HasPrefix(path, "/lyrics/"):
+			enabled, name = s.NotifyEnabled, "notify"
 		default:
 			next(w, r)
 			return

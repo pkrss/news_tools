@@ -44,6 +44,9 @@ type Settings struct {
 	RateLimitPerMinute          int             `json:"rateLimitPerMinute"`
 	ProxyEnabled                bool            `json:"proxyEnabled"`
 	ProxyURL                    string          `json:"proxyURL"`
+	NotifyEnabled               bool            `json:"notifyEnabled"`
+	NotifyLyrics                bool            `json:"notifyLyrics"`
+	NotifyShowTranslation       bool            `json:"notifyShowTranslation"`
 }
 
 func defaultSettings() Settings {
@@ -72,6 +75,9 @@ func defaultSettings() Settings {
 		RateLimitPerMinute:          60,
 		ProxyEnabled:                false,
 		ProxyURL:                    "",
+		NotifyEnabled:               false,
+		NotifyLyrics:                true,
+		NotifyShowTranslation:       false,
 	}
 }
 
@@ -370,10 +376,12 @@ func (st *settingsStore) get() Settings {
 
 func (st *settingsStore) set(s Settings) Settings {
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	st.s = normalizeSettings(s)
 	saveSettingsToDisk(st.s)
-	return st.s
+	out := st.s
+	st.mu.Unlock()
+	appLyrics.syncFromSettings(out)
+	return out
 }
 
 // addCorsBlockServerError records a timed host block after 404/5xx.
@@ -466,6 +474,11 @@ func (s Settings) summary() string {
 	if s.ProxyEnabled && s.ProxyURL != "" {
 		parts = append(parts, "proxyURL="+s.ProxyURL)
 	}
+	parts = append(parts,
+		"notify="+strconv.FormatBool(s.NotifyEnabled),
+		"lyrics="+strconv.FormatBool(s.NotifyLyrics),
+		"notifyTr="+strconv.FormatBool(s.NotifyShowTranslation),
+	)
 	return strings.Join(parts, " ")
 }
 
