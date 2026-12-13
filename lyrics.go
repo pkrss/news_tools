@@ -61,21 +61,15 @@ func (h *lyricsHub) broadcastLocked() {
 
 func (h *lyricsHub) setState(st LyricsState) {
 	h.mu.Lock()
-	prev := h.state
 	st.UpdatedAt = time.Now().UnixMilli()
 	h.state = st
 	h.broadcastLocked()
 	visible := st.Visible
-	// Raise on show / line change only (not karaoke charIndex ticks).
-	needRaise := visible && (!prev.Visible || st.Line != prev.Line || st.Title != prev.Title)
 	h.mu.Unlock()
 
 	s := appSettings.get()
 	if s.NotifyEnabled && s.NotifyLyrics && visible {
 		h.window.ensureOpen()
-		if s.NotifyAlwaysOnTop && needRaise {
-			go h.window.raiseFront()
-		}
 	}
 }
 

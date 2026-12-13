@@ -1,9 +1,6 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +9,6 @@ import (
 	"sync"
 	"time"
 )
-
-const lyricsCDPPort = 19222
 
 type lyricsWindow struct {
 	mu     sync.Mutex
@@ -96,9 +91,11 @@ func (w *lyricsWindow) ensureOpen() {
 		"--disable-translate",
 		"--disable-features=Translate,TranslateUI",
 		"--class=PKRSSLyrics",
-		// CDP activate works on Wayland; wmctrl/xprop ABOVE does not.
-		fmt.Sprintf("--remote-debugging-port=%d", lyricsCDPPort),
-		"--remote-allow-origins=*",
+	}
+	// GNOME Wayland ignores ABOVE on normal windows; X11 + dock layer stays on top
+	// without activating (no "app is ready" toast).
+	if runtime.GOOS == "linux" && appSettings.get().NotifyAlwaysOnTop {
+		args = append(args, "--ozone-platform=x11")
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout = nil
@@ -124,27 +121,20 @@ func (w *lyricsWindow) ensureOpen() {
 		appLogs.Emit("info", "notify", "lyrics window closed")
 	}()
 	if appSettings.get().NotifyAlwaysOnTop {
-		go w.raiseFront()
+		go w.promoteAlwaysOnTop()
 	}
 }
 
-func (w *lyricsWindow) applyAlwaysOnTop(on bool) {
-	if !on {
-		return
-	}
+func (w *lyricsWindow) applyAlwaysOnTop(_ bool) {
 	w.mu.Lock()
 	alive := w.cmd != nil
 	w.mu.Unlock()
 	if !alive {
 		return
 	}
-	// Old process may lack CDP; relaunch so raise-on-line works.
-	if !lyricsCDPReady() {
-		w.close()
-		w.ensureOpen()
-		return
-	}
-	go w.raiseFront()
+	// Relaunch so ozone/X11 and dock type match saved settings.
+	w.close()
+	w.ensureOpen()
 }
 
 func (w *lyricsWindow) close() {
@@ -158,69 +148,32 @@ func (w *lyricsWindow) close() {
 	_ = cmd.Process.Kill()
 }
 
-// raiseFront brings the lyrics Chrome window to the foreground (best-effort).
-func (w *lyricsWindow) raiseFront() {
+func (w *lyricsWindow) promoteAlwaysOnTop() {
+	// Chrome remaps briefly; keep re-applying dock/above until it sticks.
 	for i := 0; i < 20; i++ {
-		if i > 0 {
-			time.Sleep(150 * time.Millisecond)
-		}
+		time.Sleep(300 * time.Millisecond)
 		w.mu.Lock()
 		alive := w.cmd != nil
 		w.mu.Unlock()
 		if !alive {
 			return
 		}
-		if tryLyricsCDPActivate() {
+		if tryLyricsAlwaysOnTop() {
+			// Re-apply a few more times; Chrome sometimes resets hints after first paint.
+			for j := 0; j < 4; j++ {
+				time.Sleep(500 * time.Millisecond)
+				w.mu.Lock()
+				alive = w.cmd != nil
+				w.mu.Unlock()
+				if !alive {
+					return
+				}
+				_ = tryLyricsAlwaysOnTop()
+			}
 			return
 		}
 	}
-	_ = tryLyricsAlwaysOnTop()
-}
-
-func lyricsCDPReady() bool {
-	client := &http.Client{Timeout: 250 * time.Millisecond}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", lyricsCDPPort))
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
-}
-
-func tryLyricsCDPActivate() bool {
-	client := &http.Client{Timeout: 400 * time.Millisecond}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json", lyricsCDPPort))
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	var targets []struct {
-		ID    string `json:"id"`
-		Type  string `json:"type"`
-		Title string `json:"title"`
-		URL   string `json:"url"`
-	}
-	if json.NewDecoder(resp.Body).Decode(&targets) != nil {
-		return false
-	}
-	for _, t := range targets {
-		if t.Type != "" && t.Type != "page" {
-			continue
-		}
-		if !strings.Contains(t.URL, "lyrics-overlay") && !strings.Contains(t.Title, "PKRSS Lyrics") {
-			continue
-		}
-		act, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/activate/%s", lyricsCDPPort, t.ID))
-		if err != nil {
-			return false
-		}
-		_ = act.Body.Close()
-		return act.StatusCode == http.StatusOK
-	}
-	return false
+	appLogs.Emit("warn", "notify", "lyrics always-on-top: could not pin window")
 }
 
 func tryLyricsAlwaysOnTop() bool {
@@ -247,54 +200,75 @@ func setLyricsAbove(above bool) bool {
 	}
 }
 
-func lyricsAlwaysOnTopLinux(above bool) bool {
-	action := "add,above"
-	if !above {
-		action = "remove,above"
-	}
-	if _, err := exec.LookPath("wmctrl"); err == nil {
-		out, err := exec.Command("wmctrl", "-l").Output()
-		if err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
-				if !strings.Contains(line, "PKRSS Lyrics") {
-					continue
-				}
-				fields := strings.Fields(line)
-				if len(fields) == 0 {
-					continue
-				}
-				id := fields[0]
-				if exec.Command("wmctrl", "-i", "-r", id, "-b", action).Run() == nil {
-					return true
-				}
-			}
-		}
-	}
-	if !above {
-		return false
-	}
+func lyricsWindowIDsLinux() []string {
 	if _, err := exec.LookPath("xprop"); err != nil {
-		return false
+		return nil
 	}
 	rootOut, err := exec.Command("xprop", "-root", "_NET_CLIENT_LIST").Output()
 	if err != nil {
-		return false
+		return nil
 	}
-	ids := parseXPropWindowIDs(string(rootOut))
-	for _, id := range ids {
+	var ids []string
+	for _, id := range parseXPropWindowIDs(string(rootOut)) {
 		nameOut, err := exec.Command("xprop", "-id", id, "WM_NAME", "WM_CLASS").Output()
 		if err != nil {
 			continue
 		}
 		s := string(nameOut)
-		if !strings.Contains(s, "PKRSS Lyrics") && !strings.Contains(s, "PKRSSLyrics") {
+		if strings.Contains(s, "PKRSSLyrics") || strings.Contains(s, "PKRSS Lyrics") {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func lyricsAlwaysOnTopLinux(above bool) bool {
+	ids := lyricsWindowIDsLinux()
+	if len(ids) == 0 {
+		// wmctrl title match as fallback
+		if _, err := exec.LookPath("wmctrl"); err == nil {
+			out, err := exec.Command("wmctrl", "-lx").Output()
+			if err == nil {
+				for _, line := range strings.Split(string(out), "\n") {
+					if !strings.Contains(line, "PKRSSLyrics") && !strings.Contains(line, "PKRSS Lyrics") {
+						continue
+					}
+					fields := strings.Fields(line)
+					if len(fields) > 0 {
+						ids = append(ids, fields[0])
+					}
+				}
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return false
+	}
+
+	ok := false
+	for _, id := range ids {
+		if above {
+			// Dock layer sits above normal Wayland windows on GNOME; ABOVE alone does not.
+			if exec.Command("xprop", "-id", id, "-f", "_NET_WM_WINDOW_TYPE", "32a",
+				"-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK").Run() == nil {
+				ok = true
+			}
+			if _, err := exec.LookPath("wmctrl"); err == nil {
+				_ = exec.Command("wmctrl", "-i", "-r", id, "-b", "add,above").Run()
+			} else {
+				_ = exec.Command("xprop", "-id", id, "-f", "_NET_WM_STATE", "32a",
+					"-set", "_NET_WM_STATE", "_NET_WM_STATE_ABOVE").Run()
+			}
 			continue
 		}
-		_ = exec.Command("xprop", "-id", id, "-f", "_NET_WM_STATE", "32a",
-			"-set", "_NET_WM_STATE", "_NET_WM_STATE_ABOVE").Run()
-		return true
+		_ = exec.Command("xprop", "-id", id, "-f", "_NET_WM_WINDOW_TYPE", "32a",
+			"-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_NORMAL").Run()
+		if _, err := exec.LookPath("wmctrl"); err == nil {
+			_ = exec.Command("wmctrl", "-i", "-r", id, "-b", "remove,above").Run()
+		}
+		ok = true
 	}
-	return false
+	return ok
 }
 
 func parseXPropWindowIDs(raw string) []string {
