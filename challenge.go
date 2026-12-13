@@ -76,6 +76,9 @@ func prepareChromeProfile(userDataDir string) {
 
 func isCloudflareChallenge(status int, h http.Header, body []byte) bool {
 	text := string(body)
+	if isCloudflareBlocked(text) {
+		return true
+	}
 	markers := []string{
 		"Just a moment...",
 		"cf-browser-verification",
@@ -95,6 +98,22 @@ func isCloudflareChallenge(status int, h http.Header, body []byte) bool {
 	server := strings.ToLower(h.Get("Server"))
 	if strings.Contains(server, "cloudflare") && (status == 403 || status == 503) {
 		if len(body) == 0 || strings.Contains(strings.ToLower(text), "cloudflare") {
+			return true
+		}
+	}
+	return false
+}
+
+// isCloudflareBlocked is a permanent WAF/IP ban page — not solvable by human verify.
+func isCloudflareBlocked(body string) bool {
+	markers := []string{
+		"Sorry, you have been blocked",
+		"You are unable to access",
+		"has banned you from accessing this site",
+		"Access denied |",
+	}
+	for _, m := range markers {
+		if strings.Contains(body, m) {
 			return true
 		}
 	}
@@ -305,7 +324,11 @@ func pageLooksClear(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return !looksLikeChallengeHTML(string(fr.Body)), nil
+	body := string(fr.Body)
+	if isCloudflareBlocked(body) {
+		return false, fmt.Errorf("cloudflare blocked access")
+	}
+	return !looksLikeChallengeHTML(body), nil
 }
 
 func waitPageClear(ctx context.Context, deadline time.Time) error {
@@ -315,12 +338,16 @@ func waitPageClear(ctx context.Context, deadline time.Time) error {
 			return ctx.Err()
 		default:
 		}
-		ok, err := pageLooksClear(ctx)
+		fr, err := readDocumentResult(ctx, 0)
 		if err != nil {
 			time.Sleep(500 * time.Millisecond)
 			continue
 		}
-		if ok {
+		body := string(fr.Body)
+		if isCloudflareBlocked(body) {
+			return fmt.Errorf("cloudflare blocked access")
+		}
+		if !looksLikeChallengeHTML(body) {
 			return nil
 		}
 		time.Sleep(time.Second)
@@ -392,7 +419,7 @@ func navigateCapture(ctx context.Context, targetURL string, deadline time.Time) 
 		return nil, err
 	}
 	if err := waitPageClear(ctx, deadline); err != nil {
-		return nil, fmt.Errorf("cloudflare challenge timed out after waiting")
+		return nil, err
 	}
 
 	mu.Lock()
@@ -402,6 +429,9 @@ func navigateCapture(ctx context.Context, targetURL string, deadline time.Time) 
 	fr, err := readDocumentResult(ctx, st)
 	if err != nil {
 		return nil, err
+	}
+	if isCloudflareBlocked(string(fr.Body)) {
+		return nil, fmt.Errorf("cloudflare blocked access")
 	}
 	if looksLikeChallengeHTML(string(fr.Body)) {
 		return nil, fmt.Errorf("still challenged after navigation")
@@ -612,7 +642,7 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			deadline := time.Now().Add(5 * time.Minute)
 			if err := waitPageClear(ctx, deadline); err != nil {
-				return fmt.Errorf("cloudflare challenge timed out after 5 minutes")
+				return err
 			}
 			syncCookies(ctx, jar, targetURL)
 			_ = clearExtraHTTPHeaders(ctx)

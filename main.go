@@ -216,6 +216,19 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isCloudflareBlocked(string(body)) {
+		appLogs.Emit("error", "proxy", "Cloudflare hard block (not solvable): "+parsed.String())
+		if appSettings.addCorsBlockHumanFail(host) {
+			appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
+		}
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":   "cloudflare_blocked",
+			"message": "Cloudflare blocked access (WAF/IP); human verify cannot clear this",
+			"url":     parsed.String(),
+		})
+		return
+	}
+
 	if isCloudflareChallenge(resp.StatusCode, resp.Header, body) {
 		if !appSettings.get().HumanInteract {
 			appLogs.Emit("warn", "proxy", "Cloudflare challenge blocked (humanInteract=false): "+parsed.String())
