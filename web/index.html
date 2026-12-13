@@ -1109,17 +1109,21 @@
 
     <div class="panel" id="panel-notify" role="tabpanel">
     <details class="fold" open>
-      <summary>Desktop speech notify</summary>
-      <p class="hint">When enabled, news.pkrss.com speech notifications are handled here as a transparent desktop lyrics window instead of the browser system notification. Requires Chrome/Chromium.</p>
+      <summary>Desktop lyrics API</summary>
+      <p class="hint">When enabled, news.pkrss.com can push karaoke lines here as a transparent desktop lyrics window. Requires Chrome/Chromium. Paste the URL into Tools → Speak → desktop lyrics.</p>
       <div class="row">
         <div>
-          <label for="notifyEnabled">Enable notify intercept</label>
-          <span class="desc">Accept <code>POST /lyrics</code> from the news page and open the lyrics overlay.</span>
+          <label for="notifyEnabled">Enable lyrics API</label>
+          <span class="desc">Accept <code>POST …/lyrics</code> from the news page and open the lyrics overlay.</span>
         </div>
-        <label class="switch" title="Enable notify intercept">
+        <label class="switch" title="Enable lyrics API">
           <input type="checkbox" id="notifyEnabled" />
           <span></span>
         </label>
+      </div>
+      <div class="url-box" style="margin:0.65rem 0 0.85rem">
+        <input type="text" id="newsLyricsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/lyrics" />
+        <button type="button" class="secondary" id="copyNewsLyricsUrl">Copy</button>
       </div>
       <div class="row">
         <div>
@@ -1155,9 +1159,9 @@
         <button type="button" class="secondary" id="btnLyricsPreview">Preview lyrics</button>
         <button type="button" class="secondary" id="btnLyricsHide">Hide lyrics</button>
       </div>
-      <p class="hint" style="margin-top:0.85rem">News must enable Tools → Speak → system notification. Helper endpoints: <code>/lyrics/config</code>, <code>/lyrics</code>, overlay <code>/lyrics-overlay.html</code>.</p>
+      <p class="hint" style="margin-top:0.85rem">Endpoints: <code>…/lyrics</code>, <code>…/lyrics/config</code>, overlay <code>/lyrics-overlay.html</code>.</p>
     </details>
-    </div>
+  </div>
 
     <div class="panel" id="panel-demo" role="tabpanel">
       <div class="demo-toolbar">
@@ -1435,6 +1439,7 @@
       if ($("newsTtsUrl")) $("newsTtsUrl").value = base + "/tts?" + ak + "text={text}&lang={lang}";
       if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + ak + "q={text}&tl={target}";
       if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + ak + "url=${encodeURIComponent(url)}";
+      if ($("newsLyricsUrl")) $("newsLyricsUrl").value = base + "/lyrics";
     }
 
     async function loadLocalIPs() {
@@ -2339,6 +2344,12 @@
     $("copyNewsUrl").addEventListener("click", () => {
       navigator.clipboard.writeText($("newsTtsUrl").value).then(
         () => log("Copied news TTS URL"),
+        () => log("Clipboard failed")
+      );
+    });
+    $("copyNewsLyricsUrl")?.addEventListener("click", () => {
+      navigator.clipboard.writeText($("newsLyricsUrl").value).then(
+        () => log("Copied lyrics API URL"),
         () => log("Clipboard failed")
       );
     });

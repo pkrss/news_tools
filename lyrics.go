@@ -126,19 +126,29 @@ type lyricsPostBody struct {
 	CharLen   int    `json:"charLen"`
 }
 
+func lyricsAPIEndpoint() string {
+	s := appSettings.get()
+	base := "http://127.0.0.1:18080"
+	if p := normalizeAPIPrefix(s.APIPrefix); p != "" {
+		return base + "/" + p + "/lyrics"
+	}
+	return base + "/lyrics"
+}
+
 func handleLyricsConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	s := appSettings.get()
+	ep := lyricsAPIEndpoint()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":      s.NotifyEnabled,
-		"lyrics":       s.NotifyLyrics,
-		"alwaysOnTop":  s.NotifyAlwaysOnTop,
-		"translation":  s.NotifyShowTranslation,
-		"endpoint":     "http://127.0.0.1:18080/lyrics",
-		"overlay":      "http://127.0.0.1:18080/lyrics-overlay.html",
+		"enabled":     s.NotifyEnabled,
+		"lyrics":      s.NotifyLyrics,
+		"alwaysOnTop": s.NotifyAlwaysOnTop,
+		"translation": s.NotifyShowTranslation,
+		"endpoint":    ep,
+		"overlay":     "http://127.0.0.1:18080/lyrics-overlay.html",
 	})
 }
 
