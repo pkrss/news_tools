@@ -92,8 +92,7 @@ func (w *lyricsWindow) ensureOpen() {
 		"--disable-features=Translate,TranslateUI",
 		"--class=PKRSSLyrics",
 	}
-	// GNOME Wayland ignores ABOVE on normal windows; X11 + dock layer stays on top
-	// without activating (no "app is ready" toast).
+	// X11 so wmctrl/xprop can set ABOVE without focus-stealing activate toasts.
 	if runtime.GOOS == "linux" && appSettings.get().NotifyAlwaysOnTop {
 		args = append(args, "--ozone-platform=x11")
 	}
@@ -248,21 +247,17 @@ func lyricsAlwaysOnTopLinux(above bool) bool {
 	ok := false
 	for _, id := range ids {
 		if above {
-			// Dock layer sits above normal Wayland windows on GNOME; ABOVE alone does not.
-			if exec.Command("xprop", "-id", id, "-f", "_NET_WM_WINDOW_TYPE", "32a",
-				"-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK").Run() == nil {
-				ok = true
-			}
+			// Keep NORMAL type so the title bar stays (drag to move). DOCK removes chrome.
 			if _, err := exec.LookPath("wmctrl"); err == nil {
-				_ = exec.Command("wmctrl", "-i", "-r", id, "-b", "add,above").Run()
-			} else {
-				_ = exec.Command("xprop", "-id", id, "-f", "_NET_WM_STATE", "32a",
-					"-set", "_NET_WM_STATE", "_NET_WM_STATE_ABOVE").Run()
+				if exec.Command("wmctrl", "-i", "-r", id, "-b", "add,above").Run() == nil {
+					ok = true
+				}
+			} else if exec.Command("xprop", "-id", id, "-f", "_NET_WM_STATE", "32a",
+				"-set", "_NET_WM_STATE", "_NET_WM_STATE_ABOVE").Run() == nil {
+				ok = true
 			}
 			continue
 		}
-		_ = exec.Command("xprop", "-id", id, "-f", "_NET_WM_WINDOW_TYPE", "32a",
-			"-set", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_NORMAL").Run()
 		if _, err := exec.LookPath("wmctrl"); err == nil {
 			_ = exec.Command("wmctrl", "-i", "-r", id, "-b", "remove,above").Run()
 		}
