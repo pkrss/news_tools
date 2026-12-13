@@ -92,6 +92,10 @@ func (w *lyricsWindow) ensureOpen() {
 		"--disable-features=Translate,TranslateUI",
 		"--class=PKRSSLyrics",
 	}
+	// Wayland Chrome is invisible to wmctrl/xprop; force X11 so ABOVE works.
+	if runtime.GOOS == "linux" && appSettings.get().NotifyAlwaysOnTop {
+		args = append(args, "--ozone-platform=x11")
+	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout = nil
 	cmd.Stderr = nil
@@ -128,6 +132,12 @@ func (w *lyricsWindow) applyAlwaysOnTop(on bool) {
 		return
 	}
 	if on {
+		// Relaunch under X11 on Linux (native Wayland windows can't be raised).
+		if runtime.GOOS == "linux" {
+			w.close()
+			w.ensureOpen()
+			return
+		}
 		go w.promoteAlwaysOnTop()
 		return
 	}
