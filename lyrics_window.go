@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +12,8 @@ import (
 	"sync"
 	"time"
 )
+
+const lyricsCDPPort = 19222
 
 type lyricsWindow struct {
 	mu     sync.Mutex
@@ -91,10 +96,9 @@ func (w *lyricsWindow) ensureOpen() {
 		"--disable-translate",
 		"--disable-features=Translate,TranslateUI",
 		"--class=PKRSSLyrics",
-	}
-	// Wayland Chrome is invisible to wmctrl/xprop; force X11 so ABOVE works.
-	if runtime.GOOS == "linux" && appSettings.get().NotifyAlwaysOnTop {
-		args = append(args, "--ozone-platform=x11")
+		// CDP activate works on Wayland; wmctrl/xprop ABOVE does not.
+		fmt.Sprintf("--remote-debugging-port=%d", lyricsCDPPort),
+		"--remote-allow-origins=*",
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Stdout = nil
@@ -120,28 +124,27 @@ func (w *lyricsWindow) ensureOpen() {
 		appLogs.Emit("info", "notify", "lyrics window closed")
 	}()
 	if appSettings.get().NotifyAlwaysOnTop {
-		go w.promoteAlwaysOnTop()
+		go w.raiseFront()
 	}
 }
 
 func (w *lyricsWindow) applyAlwaysOnTop(on bool) {
+	if !on {
+		return
+	}
 	w.mu.Lock()
 	alive := w.cmd != nil
 	w.mu.Unlock()
 	if !alive {
 		return
 	}
-	if on {
-		// Relaunch under X11 on Linux (native Wayland windows can't be raised).
-		if runtime.GOOS == "linux" {
-			w.close()
-			w.ensureOpen()
-			return
-		}
-		go w.promoteAlwaysOnTop()
+	// Old process may lack CDP; relaunch so raise-on-line works.
+	if !lyricsCDPReady() {
+		w.close()
+		w.ensureOpen()
 		return
 	}
-	_ = tryLyricsClearAlwaysOnTop()
+	go w.raiseFront()
 }
 
 func (w *lyricsWindow) close() {
@@ -155,20 +158,69 @@ func (w *lyricsWindow) close() {
 	_ = cmd.Process.Kill()
 }
 
-func (w *lyricsWindow) promoteAlwaysOnTop() {
-	// Give Chrome time to map the window, then best-effort always-on-top.
-	for i := 0; i < 12; i++ {
-		time.Sleep(400 * time.Millisecond)
+// raiseFront brings the lyrics Chrome window to the foreground (best-effort).
+func (w *lyricsWindow) raiseFront() {
+	for i := 0; i < 20; i++ {
+		if i > 0 {
+			time.Sleep(150 * time.Millisecond)
+		}
 		w.mu.Lock()
 		alive := w.cmd != nil
 		w.mu.Unlock()
 		if !alive {
 			return
 		}
-		if tryLyricsAlwaysOnTop() {
+		if tryLyricsCDPActivate() {
 			return
 		}
 	}
+	_ = tryLyricsAlwaysOnTop()
+}
+
+func lyricsCDPReady() bool {
+	client := &http.Client{Timeout: 250 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", lyricsCDPPort))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+func tryLyricsCDPActivate() bool {
+	client := &http.Client{Timeout: 400 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json", lyricsCDPPort))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var targets []struct {
+		ID    string `json:"id"`
+		Type  string `json:"type"`
+		Title string `json:"title"`
+		URL   string `json:"url"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&targets) != nil {
+		return false
+	}
+	for _, t := range targets {
+		if t.Type != "" && t.Type != "page" {
+			continue
+		}
+		if !strings.Contains(t.URL, "lyrics-overlay") && !strings.Contains(t.Title, "PKRSS Lyrics") {
+			continue
+		}
+		act, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/activate/%s", lyricsCDPPort, t.ID))
+		if err != nil {
+			return false
+		}
+		_ = act.Body.Close()
+		return act.StatusCode == http.StatusOK
+	}
+	return false
 }
 
 func tryLyricsAlwaysOnTop() bool {
@@ -200,7 +252,6 @@ func lyricsAlwaysOnTopLinux(above bool) bool {
 	if !above {
 		action = "remove,above"
 	}
-	// Prefer wmctrl when present; else xprop _NET_CLIENT_LIST walk.
 	if _, err := exec.LookPath("wmctrl"); err == nil {
 		out, err := exec.Command("wmctrl", "-l").Output()
 		if err == nil {
@@ -229,7 +280,6 @@ func lyricsAlwaysOnTopLinux(above bool) bool {
 	if err != nil {
 		return false
 	}
-	// _NET_CLIENT_LIST(WINDOW): window id # 0x1, 0x2, ...
 	ids := parseXPropWindowIDs(string(rootOut))
 	for _, id := range ids {
 		nameOut, err := exec.Command("xprop", "-id", id, "WM_NAME", "WM_CLASS").Output()
@@ -240,7 +290,6 @@ func lyricsAlwaysOnTopLinux(above bool) bool {
 		if !strings.Contains(s, "PKRSS Lyrics") && !strings.Contains(s, "PKRSSLyrics") {
 			continue
 		}
-		// Append ABOVE to existing _NET_WM_STATE when possible.
 		_ = exec.Command("xprop", "-id", id, "-f", "_NET_WM_STATE", "32a",
 			"-set", "_NET_WM_STATE", "_NET_WM_STATE_ABOVE").Run()
 		return true
