@@ -1038,10 +1038,10 @@
       <div class="row">
         <div>
           <label for="challengeFrontDisplay">Show verification window in front</label>
-          <span class="desc">Default on. Off = backend opens Chrome without stealing focus; hide the in-page banner. Switch to Chrome when ready to verify.</span>
+          <span class="desc">Default off. Off = backend opens Chrome without stealing focus; hide the in-page banner. Switch to Chrome when ready to verify.</span>
         </div>
         <label class="switch" title="Bring verification Chrome to front">
-          <input type="checkbox" id="challengeFrontDisplay" checked />
+          <input type="checkbox" id="challengeFrontDisplay" />
           <span></span>
         </label>
       </div>
@@ -1710,7 +1710,7 @@
         const j = await r.json();
         const ch = j.challenge || {};
         const box = $("challengeBox");
-        const front = $("challengeFrontDisplay") ? !!$("challengeFrontDisplay").checked : true;
+        const front = $("challengeFrontDisplay") ? !!$("challengeFrontDisplay").checked : false;
         if (ch.active && front) {
           box.classList.add("show");
           $("challengeUrl").textContent = ch.url || "";

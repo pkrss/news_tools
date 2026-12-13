@@ -62,7 +62,7 @@ func defaultSettings() Settings {
 		TTSEnabled:                  true,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
-		ChallengeFrontDisplay:       true,
+		ChallengeFrontDisplay:       false,
 		ChallengeCloseDelaySec:      3,
 		CorsBlacklistEnabled:        false,
 		CorsWhitelistEnabled:        false,
@@ -350,7 +350,7 @@ func newSettingsStore() *settingsStore {
 			dirty = true
 		}
 		if _, has := raw["challengeFrontDisplay"]; !has {
-			s.ChallengeFrontDisplay = true
+			s.ChallengeFrontDisplay = false
 			dirty = true
 		}
 		if _, has := raw["corsEnabled"]; !has {
