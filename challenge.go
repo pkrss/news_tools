@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/target"
@@ -419,6 +420,9 @@ func navigateCapture(ctx context.Context, targetURL string, deadline time.Time) 
 	if err := chromedp.Navigate(targetURL).Do(ctx); err != nil {
 		return nil, err
 	}
+	// Navigate raises Chrome; when front display is off, tuck it away immediately
+	// so the user's current window stays on top (Wayland often can't restore focus).
+	minimizeChromeBackground(ctx)
 	if err := waitPageClear(ctx, deadline); err != nil {
 		return nil, err
 	}
@@ -546,6 +550,22 @@ func (b *cfBrowser) ensureHostTabLocked(host, origin string) (context.Context, e
 	return tabCtx, nil
 }
 
+// minimizeChromeBackground minimizes the Chrome window when challengeFrontDisplay
+// is off. More reliable than OS focus restore (esp. Wayland without xdotool).
+// Uses .Do directly so it is safe inside an existing chromedp action.
+func minimizeChromeBackground(ctx context.Context) {
+	if ctx == nil || appSettings.get().ChallengeFrontDisplay {
+		return
+	}
+	wid, _, err := browser.GetWindowForTarget().Do(ctx)
+	if err != nil {
+		return
+	}
+	_ = browser.SetWindowBounds(wid, &browser.Bounds{
+		WindowState: browser.WindowStateMinimized,
+	}).Do(ctx)
+}
+
 // newHostTabLocked creates a tab; with challengeFrontDisplay off, use background
 // so Chrome does not raise itself when opening the verification page.
 func (b *cfBrowser) newHostTabLocked() (context.Context, context.CancelFunc, error) {
@@ -583,6 +603,7 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 	if err := b.ensureLocked(); err != nil {
 		return nil, err
 	}
+	minimizeChromeBackground(b.browserCtx)
 
 	origin, host, err := originRoot(targetURL)
 	if err != nil {
@@ -596,6 +617,7 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 	if err != nil {
 		return nil, err
 	}
+	minimizeChromeBackground(tabCtx)
 
 	runCtx, timeoutCancel := context.WithTimeout(tabCtx, waitFor)
 	defer timeoutCancel()
@@ -610,9 +632,11 @@ func (b *cfBrowser) fetchInPersistentChrome(targetURL string, jar http.CookieJar
 	if !challenged {
 		appLogs.Emit("info", "proxy", "Cloudflare: silent Navigate capture "+targetURL)
 		fr, err := navigateCapture(runCtx, targetURL, time.Now().Add(45*time.Second))
+		minimizeChromeBackground(runCtx)
 		if err == nil && fr != nil && !looksLikeChallengeHTML(string(fr.Body)) {
 			syncCookies(runCtx, jar, targetURL)
 			_ = chromedp.Navigate(origin).Do(runCtx)
+			minimizeChromeBackground(runCtx)
 			appLogs.Emit("info", "proxy", "Cloudflare: silent capture OK · status="+fmt.Sprintf("%d", fr.StatusCode))
 			return fr, nil
 		}
@@ -677,6 +701,7 @@ func oneShotChrome(targetURL string, jar http.CookieJar, state *challengeState) 
 		chromedp.ActionFunc(setRSSAcceptHeaders),
 		chromedp.Navigate(targetURL),
 		chromedp.ActionFunc(func(ctx context.Context) error {
+			minimizeChromeBackground(ctx)
 			deadline := time.Now().Add(5 * time.Minute)
 			if err := waitPageClear(ctx, deadline); err != nil {
 				return err

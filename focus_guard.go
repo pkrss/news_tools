@@ -21,6 +21,8 @@ func beginChallengeFocusGuard() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		start := time.Now()
+		// Brief pulse only: CDP minimize handles the raise; avoid stealing
+		// focus back if the user opens Chrome to solve the challenge.
 		for _, d := range []time.Duration{
 			50 * time.Millisecond,
 			200 * time.Millisecond,
@@ -100,7 +102,14 @@ func restoreActiveWindowLinux(id string) {
 		}
 	}
 	if _, err := exec.LookPath("wmctrl"); err == nil {
-		_ = exec.Command("wmctrl", "-i", "-a", id).Run()
+		if exec.Command("wmctrl", "-i", "-a", id).Run() == nil {
+			return
+		}
+	}
+	// X11 fallback without xdotool/wmctrl (no-op on pure Wayland clients).
+	if _, err := exec.LookPath("xprop"); err == nil {
+		_ = exec.Command("xprop", "-root", "-f", "_NET_ACTIVE_WINDOW", "32c",
+			"-set", "_NET_ACTIVE_WINDOW", id).Run()
 	}
 }
 
