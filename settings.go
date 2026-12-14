@@ -27,6 +27,8 @@ type Settings struct {
 	CorsEnabled                 bool            `json:"corsEnabled"`
 	TranslateEnabled            bool            `json:"translateEnabled"`
 	TTSEnabled                  bool            `json:"ttsEnabled"`
+	OpenBBEnabled               bool            `json:"openbbEnabled"`
+	OpenBBAPIURL                string          `json:"openbbApiUrl"`
 	HumanInteract               bool            `json:"humanInteract"`
 	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
 	ChallengeFrontDisplay       bool            `json:"challengeFrontDisplay"`
@@ -60,6 +62,8 @@ func defaultSettings() Settings {
 		CorsEnabled:                 true,
 		TranslateEnabled:            true,
 		TTSEnabled:                  true,
+		OpenBBEnabled:               false,
+		OpenBBAPIURL:                defaultOpenBBAPIURL,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
 		ChallengeFrontDisplay:       false,
@@ -157,6 +161,7 @@ func normalizeSettings(s Settings) Settings {
 			out.ProxyEnabled = false
 		}
 	}
+	out.OpenBBAPIURL = normalizeOpenBBAPIURL(out.OpenBBAPIURL)
 	return out
 }
 
@@ -365,6 +370,14 @@ func newSettingsStore() *settingsStore {
 			s.TTSEnabled = true
 			dirty = true
 		}
+		if _, has := raw["openbbEnabled"]; !has {
+			s.OpenBBEnabled = false
+			dirty = true
+		}
+		if _, has := raw["openbbApiUrl"]; !has {
+			s.OpenBBAPIURL = defaultOpenBBAPIURL
+			dirty = true
+		}
 		s = normalizeSettings(s)
 		if dirty {
 			saveSettingsToDisk(s)
@@ -456,6 +469,8 @@ func (s Settings) summary() string {
 		"corsEnabled=" + strconv.FormatBool(s.CorsEnabled),
 		"translateEnabled=" + strconv.FormatBool(s.TranslateEnabled),
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
+		"openbbEnabled=" + strconv.FormatBool(s.OpenBBEnabled),
+		"openbbApiUrl=" + s.OpenBBAPIURL,
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
 		"challengeFrontDisplay=" + strconv.FormatBool(s.ChallengeFrontDisplay),

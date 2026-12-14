@@ -640,6 +640,7 @@
       <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
       <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="network">Network</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="openbb">OpenBB</button>
       <button type="button" role="tab" aria-selected="false" data-tab="notify">Lyrics</button>
       <button type="button" role="tab" aria-selected="false" data-tab="demo">DEMO</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
@@ -1117,6 +1118,59 @@
     </details>
     </div>
 
+    <div class="panel" id="panel-openbb" role="tabpanel">
+    <details class="fold" open>
+      <summary>OpenBB API</summary>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="openbbEnabled">Enable OpenBB bridge</label>
+          <span class="desc">When off, <code>/openbb</code> returns unavailable. News Manage → open_bb uses this bridge.</span>
+        </div>
+        <label class="switch" title="Enable OpenBB bridge">
+          <input type="checkbox" id="openbbEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field">
+        <label for="openbbApiUrl">OpenBB API address</label>
+        <input type="text" id="openbbApiUrl" placeholder="http://127.0.0.1:6900" spellcheck="false" />
+      </div>
+      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). news_tools proxies it with CORS and can convert news routes to RSS.</p>
+      <div class="url-box" style="margin-top:0.75rem">
+        <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/rss/news/world?limit=20" />
+        <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
+      </div>
+      <div class="actions" style="margin-top:0.75rem">
+        <button type="button" id="openbbProbeBtn">Probe OpenBB</button>
+        <button type="button" class="secondary" id="openbbSaveBtn">Save</button>
+      </div>
+      <pre class="log" id="openbbOut" style="min-height:3.5rem;margin-top:0.75rem"></pre>
+    </details>
+
+    <details class="fold" open>
+      <summary>Install OpenBB</summary>
+      <p class="hint">OpenBB runs separately. Install the platform API, then start it before enabling this bridge.</p>
+      <ol class="hint" style="padding-left:1.2rem;margin:0.5rem 0 0;line-height:1.7">
+        <li>Python 3.10+ recommended. Create a venv if you like.</li>
+        <li>Install launcher + at least one news/data provider, e.g.<br>
+          <code>pip install openbb-platform-api openbb-fmp openbb-yfinance</code>
+        </li>
+        <li>Or the fuller meta package: <code>pip install openbb</code> then <code>pip install openbb-platform-api</code></li>
+        <li>Start the API: <code>openbb-api</code> (default <code>127.0.0.1:6900</code>)</li>
+        <li>Optional network bind: <code>openbb-api --host 0.0.0.0 --port 6900</code></li>
+        <li>Set providers/API keys via OpenBB credentials if a route needs them.</li>
+      </ol>
+      <p class="hint" style="margin-top:0.85rem">Docs: <a href="https://docs.openbb.co/odp/python/quickstart/rest_api" target="_blank" rel="noopener">REST API quickstart</a> · <a href="https://docs.openbb.co/odp/python/extensions/interface/openbb-api" target="_blank" rel="noopener">openbb-api</a></p>
+      <p class="hint">Bridge endpoints after enable:</p>
+      <ul class="hint" style="padding-left:1.2rem;margin:0.35rem 0 0;line-height:1.65">
+        <li><code>GET /openbb/status</code> — reachability</li>
+        <li><code>GET /openbb/rss/news/world?limit=20</code> — RSS for world news</li>
+        <li><code>GET /openbb/rss/news/company?symbol=AAPL</code> — RSS for company news</li>
+        <li><code>GET /openbb/api/v1/…</code> — JSON reverse proxy</li>
+      </ul>
+    </details>
+    </div>
+
     <div class="panel" id="panel-notify" role="tabpanel">
     <details class="fold" open>
       <summary>Desktop lyrics API</summary>
@@ -1450,6 +1504,7 @@
       if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + ak + "q={text}&tl={target}";
       if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + ak + "url=${encodeURIComponent(url)}";
       if ($("newsLyricsUrl")) $("newsLyricsUrl").value = base + "/lyrics";
+      if ($("newsOpenbbRssUrl")) $("newsOpenbbRssUrl").value = base + "/openbb/rss/news/world?" + ak + "limit=20";
     }
 
     async function loadLocalIPs() {
@@ -1574,6 +1629,8 @@
       if (typeof s.corsEnabled === "boolean") $("corsEnabled").checked = s.corsEnabled;
       if (typeof s.translateEnabled === "boolean") $("translateEnabled").checked = s.translateEnabled;
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
+      if (typeof s.openbbEnabled === "boolean") $("openbbEnabled").checked = s.openbbEnabled;
+      if (typeof s.openbbApiUrl === "string" && $("openbbApiUrl")) $("openbbApiUrl").value = s.openbbApiUrl;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
       if (typeof s.chromeFetchAfterChallenge === "boolean") $("chromeFetchAfterChallenge").checked = s.chromeFetchAfterChallenge;
       if (typeof s.challengeFrontDisplay === "boolean") $("challengeFrontDisplay").checked = s.challengeFrontDisplay;
@@ -1623,6 +1680,8 @@
         corsEnabled: !!$("corsEnabled").checked,
         translateEnabled: !!$("translateEnabled").checked,
         ttsEnabled: !!$("ttsEnabled").checked,
+        openbbEnabled: !!$("openbbEnabled").checked,
+        openbbApiUrl: ($("openbbApiUrl") && $("openbbApiUrl").value || "").trim(),
         humanInteract: !!$("humanInteract").checked,
         chromeFetchAfterChallenge: !!$("chromeFetchAfterChallenge").checked,
         challengeFrontDisplay: !!$("challengeFrontDisplay").checked,
@@ -1696,7 +1755,7 @@
         : (s.corsBlacklistEnabled ? `blacklist(${(s.corsBlacklist || []).length})` : "off");
       const bServer = s.corsBlockServerErrorEnabled ? `serverErr(${(s.corsBlockServerErrorList || []).length}@${s.corsBlockServerErrorHours}h)` : "off";
       const bHuman = s.corsBlockHumanFailEnabled ? `humanFail(${(s.corsBlockHumanFailList || []).length}@${s.corsBlockHumanFailHours}h)` : "off";
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -2240,6 +2299,27 @@
     $("corsEnabled").addEventListener("change", saveSettings);
     $("translateEnabled").addEventListener("change", saveSettings);
     $("ttsEnabled").addEventListener("change", saveSettings);
+    $("openbbEnabled")?.addEventListener("change", saveSettings);
+    $("openbbApiUrl")?.addEventListener("change", saveSettings);
+    $("openbbSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
+    $("copyOpenbbRssUrl")?.addEventListener("click", () => {
+      const el = $("newsOpenbbRssUrl");
+      if (!el) return;
+      navigator.clipboard.writeText(el.value).then(() => log("Copied OpenBB RSS URL")).catch(() => {});
+    });
+    $("openbbProbeBtn")?.addEventListener("click", async () => {
+      const out = $("openbbOut");
+      try {
+        await saveSettings();
+        const r = await fetch(withApiKey("/openbb/status"));
+        const j = await r.json();
+        if (out) out.textContent = JSON.stringify(j, null, 2);
+        log(j.reachable ? "OpenBB reachable: " + (j.apiURL || "") : "OpenBB unreachable: " + (j.error || r.status));
+      } catch (e) {
+        if (out) out.textContent = String(e && e.message || e);
+        log("OpenBB probe failed: " + (e && e.message || e));
+      }
+    });
     $("humanInteract").addEventListener("change", saveSettings);
     $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
     $("challengeFrontDisplay").addEventListener("change", saveSettings);
