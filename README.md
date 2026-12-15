@@ -92,6 +92,8 @@ Optional bridges under the **Extensions** tab (OpenBB + RSSHub).
 
 Bridge to a local [OpenBB](https://docs.openbb.co/odp/python/quickstart/rest_api) Platform API. Enable it and set the API address (default `http://127.0.0.1:6900`).
 
+Extensions → OpenBB → **Install / Start / Stop / Uninstall** (and optional **Start with program**) manage a helper venv at `~/.local/share/pkrss-helper/openbb` using the same packages as:
+
 ```bash
 python3 -m venv ~/.local/share/pkrss-helper/openbb
 ~/.local/share/pkrss-helper/openbb/bin/pip install openbb-platform-api openbb-fmp openbb-yfinance
@@ -103,6 +105,8 @@ News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JS
 ### RSSHub
 
 Bridge to a local [RSSHub](https://docs.rsshub.app/) instance. Enable it and set the address (default `http://127.0.0.1:1200`).
+
+Extensions → RSSHub → **Install / Start / Stop / Uninstall** (and optional **Start with program**) manage a Docker container named `rsshub` (image `diygod/rsshub`), same as:
 
 ```bash
 docker run -d --name rsshub -p 1200:1200 diygod/rsshub
@@ -136,11 +140,13 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/translate` | GET/POST | `{q\|text, source?, target, split?}` or `{items:[…]}` |
 | `/translate/engines` | GET | Argos status + install hints + available packs |
 | `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |
-| `/openbb/status` | GET | OpenBB bridge status (`openbbEnabled`, `openbbApiUrl`) |
+| `/openbb/status` | GET | OpenBB bridge status (`openbbEnabled`, `openbbApiUrl`, `managed`) |
+| `/openbb/manage` | GET/POST | Managed install/start/stop/uninstall (`{action}`) |
 | `/openbb/rss/news/world` | GET | Proxy OpenBB world news → RSS |
 | `/openbb/rss/news/company` | GET | Proxy OpenBB company news → RSS (`symbol=`) |
 | `/openbb/api/v1/…` | GET/POST | JSON reverse proxy to configured OpenBB API |
-| `/rsshub/status` | GET | RSSHub bridge status (`rsshubEnabled`, `rsshubApiUrl`) |
+| `/rsshub/status` | GET | RSSHub bridge status (`rsshubEnabled`, `rsshubApiUrl`, `managed`) |
+| `/rsshub/manage` | GET/POST | Managed Docker install/start/stop/uninstall (`{action}`) |
 | `/rsshub/{route}` | GET | Reverse proxy to configured RSSHub (e.g. `/rsshub/twitter/user/DIYgod`) |
 | `/lyrics/config` | GET | `{enabled, lyrics, translation}` — news page probes this (no apiKey) |
 | `/lyrics` | GET/POST | Desktop lyrics state; POST `{action:"show"\|"update"\|"hide", title, line, lineTr, text, charIndex, charLen}` |

@@ -171,8 +171,16 @@ func withServiceGate(next http.HandlerFunc) http.HandlerFunc {
 			enabled, name = s.TranslateEnabled, "translate"
 		case path == "/tts" || strings.HasPrefix(path, "/tts/"):
 			enabled, name = s.TTSEnabled, "tts"
+		case path == "/openbb/status" || path == "/openbb/status/" ||
+			path == "/openbb/manage" || path == "/openbb/manage/":
+			next(w, r)
+			return
 		case path == "/openbb" || strings.HasPrefix(path, "/openbb/"):
 			enabled, name = s.OpenBBEnabled, "openbb"
+		case path == "/rsshub/status" || path == "/rsshub/status/" ||
+			path == "/rsshub/manage" || path == "/rsshub/manage/":
+			next(w, r)
+			return
 		case path == "/rsshub" || strings.HasPrefix(path, "/rsshub/"):
 			enabled, name = s.RSSHubEnabled, "rsshub"
 		case path == "/lyrics" || strings.HasPrefix(path, "/lyrics/"):

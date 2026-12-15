@@ -48,6 +48,9 @@ func handleRSSHub(w http.ResponseWriter, r *http.Request) {
 	case path == "/status" || path == "/status/":
 		handleRSSHubStatus(w, r)
 		return
+	case path == "/manage" || path == "/manage/":
+		handleBridgeManage(w, r, "rsshub")
+		return
 	default:
 		handleRSSHubProxy(w, r, path)
 	}
@@ -71,6 +74,7 @@ func handleRSSHubStatus(w http.ResponseWriter, r *http.Request) {
 		"apiURL":    base,
 		"sampleRss": sampleBase,
 		"reachable": false,
+		"managed":   rsshubManageStatus(),
 	}
 	client := outboundClient(5*time.Second, nil)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, base+"/", nil)

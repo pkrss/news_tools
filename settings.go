@@ -29,8 +29,10 @@ type Settings struct {
 	TTSEnabled                  bool            `json:"ttsEnabled"`
 	OpenBBEnabled               bool            `json:"openbbEnabled"`
 	OpenBBAPIURL                string          `json:"openbbApiUrl"`
+	OpenBBAutostart             bool            `json:"openbbAutostart"`
 	RSSHubEnabled               bool            `json:"rsshubEnabled"`
 	RSSHubAPIURL                string          `json:"rsshubApiUrl"`
+	RSSHubAutostart             bool            `json:"rsshubAutostart"`
 	HumanInteract               bool            `json:"humanInteract"`
 	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
 	ChallengeFrontDisplay       bool            `json:"challengeFrontDisplay"`
@@ -73,8 +75,10 @@ func defaultSettings() Settings {
 		TTSEnabled:                  true,
 		OpenBBEnabled:               false,
 		OpenBBAPIURL:                defaultOpenBBAPIURL,
+		OpenBBAutostart:             false,
 		RSSHubEnabled:               false,
 		RSSHubAPIURL:                defaultRSSHubAPIURL,
+		RSSHubAutostart:             false,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
 		ChallengeFrontDisplay:       false,
@@ -459,6 +463,14 @@ func newSettingsStore() *settingsStore {
 			s.RSSHubAPIURL = defaultRSSHubAPIURL
 			dirty = true
 		}
+		if _, has := raw["openbbAutostart"]; !has {
+			s.OpenBBAutostart = false
+			dirty = true
+		}
+		if _, has := raw["rsshubAutostart"]; !has {
+			s.RSSHubAutostart = false
+			dirty = true
+		}
 		s = normalizeSettings(s)
 		if dirty {
 			saveSettingsToDisk(s)
@@ -573,8 +585,10 @@ func (s Settings) summary() string {
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
 		"openbbEnabled=" + strconv.FormatBool(s.OpenBBEnabled),
 		"openbbApiUrl=" + s.OpenBBAPIURL,
+		"openbbAutostart=" + strconv.FormatBool(s.OpenBBAutostart),
 		"rsshubEnabled=" + strconv.FormatBool(s.RSSHubEnabled),
 		"rsshubApiUrl=" + s.RSSHubAPIURL,
+		"rsshubAutostart=" + strconv.FormatBool(s.RSSHubAutostart),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
 		"challengeFrontDisplay=" + strconv.FormatBool(s.ChallengeFrontDisplay),

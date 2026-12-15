@@ -1271,6 +1271,24 @@
         <li><code>GET /openbb/rss/news/company?symbol=AAPL</code> — RSS for company news</li>
         <li><code>GET /openbb/api/v1/…</code> — JSON reverse proxy</li>
       </ul>
+      <div class="actions" style="margin-top:1rem">
+        <button type="button" id="openbbInstallBtn">Install</button>
+        <button type="button" class="secondary" id="openbbUninstallBtn">Uninstall</button>
+        <button type="button" id="openbbStartBtn">Start</button>
+        <button type="button" class="secondary" id="openbbStopBtn">Stop</button>
+      </div>
+      <div class="row" style="margin-top:0.85rem">
+        <div>
+          <label for="openbbAutostart">Start with program</label>
+          <span class="desc">Launch managed OpenBB when this helper starts (default off).</span>
+        </div>
+        <label class="switch" title="Start OpenBB with program">
+          <input type="checkbox" id="openbbAutostart" />
+          <span></span>
+        </label>
+      </div>
+      <p class="hint" id="openbbManageHint" style="margin-top:0.65rem">Default install matches the steps above (venv + platform API + FMP/yfinance).</p>
+      <pre class="log" id="openbbManageOut" style="min-height:2.5rem;margin-top:0.65rem"></pre>
     </details>
     </div>
 
@@ -1319,6 +1337,24 @@
         <li><code>GET /rsshub/{route}</code> — reverse proxy (e.g. <code>/rsshub/twitter/user/DIYgod</code>)</li>
       </ul>
       <p class="hint">News Manage → rssHub baseURL example: <code>http://127.0.0.1:18080/rss_api/rsshub/{apiKey}/</code> (append route, e.g. <code>twitter/user/DIYgod</code>).</p>
+      <div class="actions" style="margin-top:1rem">
+        <button type="button" id="rsshubInstallBtn">Install</button>
+        <button type="button" class="secondary" id="rsshubUninstallBtn">Uninstall</button>
+        <button type="button" id="rsshubStartBtn">Start</button>
+        <button type="button" class="secondary" id="rsshubStopBtn">Stop</button>
+      </div>
+      <div class="row" style="margin-top:0.85rem">
+        <div>
+          <label for="rsshubAutostart">Start with program</label>
+          <span class="desc">Launch managed RSSHub when this helper starts (default off).</span>
+        </div>
+        <label class="switch" title="Start RSSHub with program">
+          <input type="checkbox" id="rsshubAutostart" />
+          <span></span>
+        </label>
+      </div>
+      <p class="hint" id="rsshubManageHint" style="margin-top:0.65rem">Default install uses Docker (<code>diygod/rsshub</code> on port 1200) as in the tutorial.</p>
+      <pre class="log" id="rsshubManageOut" style="min-height:2.5rem;margin-top:0.65rem"></pre>
     </details>
     </div>
     </div>
@@ -1785,8 +1821,12 @@
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
       if (typeof s.openbbEnabled === "boolean") $("openbbEnabled").checked = s.openbbEnabled;
       if (typeof s.openbbApiUrl === "string" && $("openbbApiUrl")) $("openbbApiUrl").value = s.openbbApiUrl;
+      if (typeof s.openbbAutostart === "boolean" && $("openbbAutostart")) $("openbbAutostart").checked = s.openbbAutostart;
       if (typeof s.rsshubEnabled === "boolean" && $("rsshubEnabled")) $("rsshubEnabled").checked = s.rsshubEnabled;
       if (typeof s.rsshubApiUrl === "string" && $("rsshubApiUrl")) $("rsshubApiUrl").value = s.rsshubApiUrl;
+      if (typeof s.rsshubAutostart === "boolean" && $("rsshubAutostart")) $("rsshubAutostart").checked = s.rsshubAutostart;
+      refreshBridgeManage("openbb").catch(() => {});
+      refreshBridgeManage("rsshub").catch(() => {});
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
       if (typeof s.chromeFetchAfterChallenge === "boolean") $("chromeFetchAfterChallenge").checked = s.chromeFetchAfterChallenge;
       if (typeof s.challengeFrontDisplay === "boolean") $("challengeFrontDisplay").checked = s.challengeFrontDisplay;
@@ -1852,8 +1892,10 @@
         ttsEnabled: !!$("ttsEnabled").checked,
         openbbEnabled: !!$("openbbEnabled").checked,
         openbbApiUrl: ($("openbbApiUrl") && $("openbbApiUrl").value || "").trim(),
+        openbbAutostart: !!($("openbbAutostart") && $("openbbAutostart").checked),
         rsshubEnabled: !!($("rsshubEnabled") && $("rsshubEnabled").checked),
         rsshubApiUrl: ($("rsshubApiUrl") && $("rsshubApiUrl").value || "").trim(),
+        rsshubAutostart: !!($("rsshubAutostart") && $("rsshubAutostart").checked),
         humanInteract: !!$("humanInteract").checked,
         chromeFetchAfterChallenge: !!$("chromeFetchAfterChallenge").checked,
         challengeFrontDisplay: !!$("challengeFrontDisplay").checked,
@@ -2526,8 +2568,82 @@
     $("corsEnabled").addEventListener("change", saveSettings);
     $("translateEnabled").addEventListener("change", saveSettings);
     $("ttsEnabled").addEventListener("change", saveSettings);
+    function bridgeManageIds(kind) {
+      return kind === "openbb"
+        ? {
+            install: "openbbInstallBtn", uninstall: "openbbUninstallBtn",
+            start: "openbbStartBtn", stop: "openbbStopBtn",
+            hint: "openbbManageHint", out: "openbbManageOut", label: "OpenBB",
+          }
+        : {
+            install: "rsshubInstallBtn", uninstall: "rsshubUninstallBtn",
+            start: "rsshubStartBtn", stop: "rsshubStopBtn",
+            hint: "rsshubManageHint", out: "rsshubManageOut", label: "RSSHub",
+          };
+    }
+
+    function applyBridgeManageStatus(kind, j) {
+      const ids = bridgeManageIds(kind);
+      const installed = !!j.installed;
+      const running = !!j.running;
+      const setDis = (id, on) => { const el = $(id); if (el) el.disabled = !!on; };
+      setDis(ids.install, installed);
+      setDis(ids.uninstall, !installed);
+      setDis(ids.start, !installed || running);
+      setDis(ids.stop, !running);
+      const hint = $(ids.hint);
+      if (hint) {
+        const parts = [
+          installed ? "installed" : "not installed",
+          running ? "running" : "stopped",
+        ];
+        if (kind === "rsshub" && j.docker === false) parts.push("docker missing");
+        if (j.error) parts.push(j.error);
+        hint.textContent = ids.label + ": " + parts.join(" · ");
+      }
+      const out = $(ids.out);
+      if (out && j && typeof j === "object") out.textContent = JSON.stringify(j, null, 2);
+    }
+
+    async function refreshBridgeManage(kind) {
+      const ids = bridgeManageIds(kind);
+      const r = await fetch(withApiKey("/" + kind + "/manage"));
+      const j = await r.json();
+      applyBridgeManageStatus(kind, j);
+      return j;
+    }
+
+    async function runBridgeManage(kind, action) {
+      const ids = bridgeManageIds(kind);
+      const out = $(ids.out);
+      const btns = [ids.install, ids.uninstall, ids.start, ids.stop].map((id) => $(id)).filter(Boolean);
+      btns.forEach((b) => { b.disabled = true; });
+      try {
+        if (action === "uninstall" && !confirm("Uninstall managed " + ids.label + "?")) {
+          await refreshBridgeManage(kind);
+          return;
+        }
+        if (out) out.textContent = action + "…";
+        log(ids.label + " " + action + "…");
+        const r = await fetch(withApiKey("/" + kind + "/manage"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.status);
+        applyBridgeManageStatus(kind, j);
+        log(ids.label + " " + action + " done");
+      } catch (e) {
+        if (out) out.textContent = String(e && e.message || e);
+        log(ids.label + " " + action + " failed: " + (e && e.message || e));
+        refreshBridgeManage(kind).catch(() => {});
+      }
+    }
+
     $("openbbEnabled")?.addEventListener("change", saveSettings);
     $("openbbApiUrl")?.addEventListener("change", saveSettings);
+    $("openbbAutostart")?.addEventListener("change", saveSettings);
     $("openbbSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
     $("copyOpenbbRssUrl")?.addEventListener("click", () => {
       const el = $("newsOpenbbRssUrl");
@@ -2541,14 +2657,20 @@
         const r = await fetch(withApiKey("/openbb/status"));
         const j = await r.json();
         if (out) out.textContent = JSON.stringify(j, null, 2);
+        if (j.managed) applyBridgeManageStatus("openbb", j.managed);
         log(j.reachable ? "OpenBB reachable: " + (j.apiURL || "") : "OpenBB unreachable: " + (j.error || r.status));
       } catch (e) {
         if (out) out.textContent = String(e && e.message || e);
         log("OpenBB probe failed: " + (e && e.message || e));
       }
     });
+    $("openbbInstallBtn")?.addEventListener("click", () => runBridgeManage("openbb", "install"));
+    $("openbbUninstallBtn")?.addEventListener("click", () => runBridgeManage("openbb", "uninstall"));
+    $("openbbStartBtn")?.addEventListener("click", () => runBridgeManage("openbb", "start"));
+    $("openbbStopBtn")?.addEventListener("click", () => runBridgeManage("openbb", "stop"));
     $("rsshubEnabled")?.addEventListener("change", saveSettings);
     $("rsshubApiUrl")?.addEventListener("change", saveSettings);
+    $("rsshubAutostart")?.addEventListener("change", saveSettings);
     $("rsshubSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
     $("copyRsshubSampleUrl")?.addEventListener("click", () => {
       const el = $("newsRsshubSampleUrl");
@@ -2562,12 +2684,17 @@
         const r = await fetch(withApiKey("/rsshub/status"));
         const j = await r.json();
         if (out) out.textContent = JSON.stringify(j, null, 2);
+        if (j.managed) applyBridgeManageStatus("rsshub", j.managed);
         log(j.reachable ? "RSSHub reachable: " + (j.apiURL || "") : "RSSHub unreachable: " + (j.error || r.status));
       } catch (e) {
         if (out) out.textContent = String(e && e.message || e);
         log("RSSHub probe failed: " + (e && e.message || e));
       }
     });
+    $("rsshubInstallBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "install"));
+    $("rsshubUninstallBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "uninstall"));
+    $("rsshubStartBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "start"));
+    $("rsshubStopBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "stop"));
     $("humanInteract").addEventListener("change", saveSettings);
     $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
     $("challengeFrontDisplay").addEventListener("change", saveSettings);

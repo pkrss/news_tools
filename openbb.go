@@ -42,6 +42,9 @@ func handleOpenBB(w http.ResponseWriter, r *http.Request) {
 	case path == "/status" || path == "/status/":
 		handleOpenBBStatus(w, r)
 		return
+	case path == "/manage" || path == "/manage/":
+		handleBridgeManage(w, r, "openbb")
+		return
 	case path == "/rss" || strings.HasPrefix(path, "/rss/"):
 		handleOpenBBRSS(w, r, strings.TrimPrefix(path, "/rss"))
 		return
@@ -57,10 +60,11 @@ func handleOpenBBStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	base := openbbUpstreamBase()
 	out := map[string]any{
-		"enabled":  appSettings.get().OpenBBEnabled,
-		"apiURL":   base,
-		"newsRss":  newsEndpointURL("/openbb/rss/news/world", "limit=20"),
+		"enabled":   appSettings.get().OpenBBEnabled,
+		"apiURL":    base,
+		"newsRss":   newsEndpointURL("/openbb/rss/news/world", "limit=20"),
 		"reachable": false,
+		"managed":   openbbManageStatus(),
 	}
 	client := outboundClient(5*time.Second, nil)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, base+"/", nil)
