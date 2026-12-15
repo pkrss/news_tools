@@ -29,6 +29,8 @@ type Settings struct {
 	TTSEnabled                  bool            `json:"ttsEnabled"`
 	OpenBBEnabled               bool            `json:"openbbEnabled"`
 	OpenBBAPIURL                string          `json:"openbbApiUrl"`
+	RSSHubEnabled               bool            `json:"rsshubEnabled"`
+	RSSHubAPIURL                string          `json:"rsshubApiUrl"`
 	HumanInteract               bool            `json:"humanInteract"`
 	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
 	ChallengeFrontDisplay       bool            `json:"challengeFrontDisplay"`
@@ -71,6 +73,8 @@ func defaultSettings() Settings {
 		TTSEnabled:                  true,
 		OpenBBEnabled:               false,
 		OpenBBAPIURL:                defaultOpenBBAPIURL,
+		RSSHubEnabled:               false,
+		RSSHubAPIURL:                defaultRSSHubAPIURL,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
 		ChallengeFrontDisplay:       false,
@@ -206,6 +210,7 @@ func normalizeSettings(s Settings) Settings {
 		}
 	}
 	out.OpenBBAPIURL = normalizeOpenBBAPIURL(out.OpenBBAPIURL)
+	out.RSSHubAPIURL = normalizeRSSHubAPIURL(out.RSSHubAPIURL)
 	return out
 }
 
@@ -446,6 +451,14 @@ func newSettingsStore() *settingsStore {
 			s.OpenBBAPIURL = defaultOpenBBAPIURL
 			dirty = true
 		}
+		if _, has := raw["rsshubEnabled"]; !has {
+			s.RSSHubEnabled = false
+			dirty = true
+		}
+		if _, has := raw["rsshubApiUrl"]; !has {
+			s.RSSHubAPIURL = defaultRSSHubAPIURL
+			dirty = true
+		}
 		s = normalizeSettings(s)
 		if dirty {
 			saveSettingsToDisk(s)
@@ -560,6 +573,8 @@ func (s Settings) summary() string {
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
 		"openbbEnabled=" + strconv.FormatBool(s.OpenBBEnabled),
 		"openbbApiUrl=" + s.OpenBBAPIURL,
+		"rsshubEnabled=" + strconv.FormatBool(s.RSSHubEnabled),
+		"rsshubApiUrl=" + s.RSSHubAPIURL,
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
 		"challengeFrontDisplay=" + strconv.FormatBool(s.ChallengeFrontDisplay),

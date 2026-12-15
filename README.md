@@ -84,9 +84,13 @@ POST http://127.0.0.1:18080/translate
 
 Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=` (`sl`/`tl` aliases accepted).
 
-## OpenBB
+## Extensions
 
-Optional bridge to a local [OpenBB](https://docs.openbb.co/odp/python/quickstart/rest_api) Platform API. Enable it in the **OpenBB** tab and set the API address (default `http://127.0.0.1:6900`).
+Optional bridges under the **Extensions** tab (OpenBB + RSSHub).
+
+### OpenBB
+
+Bridge to a local [OpenBB](https://docs.openbb.co/odp/python/quickstart/rest_api) Platform API. Enable it and set the API address (default `http://127.0.0.1:6900`).
 
 ```bash
 pip install openbb-platform-api openbb-fmp openbb-yfinance
@@ -95,11 +99,21 @@ openbb-api
 
 News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy).
 
+### RSSHub
+
+Bridge to a local [RSSHub](https://docs.rsshub.app/) instance. Enable it and set the address (default `http://127.0.0.1:1200`).
+
+```bash
+docker run -d --name rsshub -p 1200:1200 diygod/rsshub
+```
+
+News Manage → **rssHub** baseURL can point at `/rsshub` (reverse proxy + CORS). Append `?key=` when the instance uses `ACCESS_KEY`.
+
 ## Endpoints
 
 | Path | Method | Notes |
 |------|--------|--------|
-| `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + OpenBB + Lyrics + Logs) |
+| `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Extensions + Lyrics + Logs) |
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{…, notifyEnabled, notifyLyrics, notifyShowTranslation, …}` |
 | `/api/status` | GET | Settings + challenge state |
@@ -125,6 +139,8 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/openbb/rss/news/world` | GET | Proxy OpenBB world news → RSS |
 | `/openbb/rss/news/company` | GET | Proxy OpenBB company news → RSS (`symbol=`) |
 | `/openbb/api/v1/…` | GET/POST | JSON reverse proxy to configured OpenBB API |
+| `/rsshub/status` | GET | RSSHub bridge status (`rsshubEnabled`, `rsshubApiUrl`) |
+| `/rsshub/{route}` | GET | Reverse proxy to configured RSSHub (e.g. `/rsshub/twitter/user/DIYgod`) |
 | `/lyrics/config` | GET | `{enabled, lyrics, translation}` — news page probes this (no apiKey) |
 | `/lyrics` | GET/POST | Desktop lyrics state; POST `{action:"show"\|"update"\|"hide", title, line, lineTr, text, charIndex, charLen}` |
 | `/lyrics/ws` | WS | Live lyrics stream for the overlay window |

@@ -91,8 +91,41 @@
       border-bottom-color: var(--accent);
       background: transparent;
     }
+    .subtabs {
+      display: flex;
+      gap: 0.3rem;
+      margin: 1rem 0 1.1rem;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 0;
+    }
+    .subtabs button {
+      appearance: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 8px 8px 0 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.86rem;
+      padding: 0.4rem 0.8rem;
+      cursor: pointer;
+      margin-bottom: -1px;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    .subtabs button:hover {
+      color: var(--ink);
+      background: color-mix(in srgb, var(--bg2) 55%, transparent);
+    }
+    .subtabs button.active {
+      color: var(--ink);
+      border-bottom-color: var(--accent);
+      background: transparent;
+    }
     .panel { display: none; }
     .panel.active { display: block; }
+    .subpanel { display: none; }
+    .subpanel.active { display: block; }
 
     .live-log-toolbar {
       display: flex;
@@ -646,7 +679,7 @@
       <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
       <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="network">Network</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="openbb">OpenBB</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="extensions">Extensions</button>
       <button type="button" role="tab" aria-selected="false" data-tab="notify">Lyrics</button>
       <button type="button" role="tab" aria-selected="false" data-tab="demo">DEMO</button>
       <button type="button" role="tab" aria-selected="false" data-tab="logs">Logs</button>
@@ -1180,7 +1213,13 @@
     </details>
     </div>
 
-    <div class="panel" id="panel-openbb" role="tabpanel">
+    <div class="panel" id="panel-extensions" role="tabpanel">
+    <nav class="subtabs" role="tablist" aria-label="Extensions">
+      <button type="button" class="active" role="tab" aria-selected="true" data-subtab="openbb">OpenBB</button>
+      <button type="button" role="tab" aria-selected="false" data-subtab="rsshub">RSSHub</button>
+    </nav>
+
+    <div class="subpanel active" id="subpanel-openbb" role="tabpanel">
     <details class="fold" open>
       <summary>OpenBB API</summary>
       <div class="row" style="margin-bottom:0.85rem">
@@ -1231,6 +1270,55 @@
         <li><code>GET /openbb/api/v1/…</code> — JSON reverse proxy</li>
       </ul>
     </details>
+    </div>
+
+    <div class="subpanel" id="subpanel-rsshub" role="tabpanel">
+    <details class="fold" open>
+      <summary>RSSHub API</summary>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="rsshubEnabled">Enable RSSHub bridge</label>
+          <span class="desc">When off, <code>/rsshub</code> returns unavailable. News Manage → rssHub can point baseURL here for CORS.</span>
+        </div>
+        <label class="switch" title="Enable RSSHub bridge">
+          <input type="checkbox" id="rsshubEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="url-box" style="margin-top:0.75rem">
+        <input type="text" id="newsRsshubSampleUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/rsshub/twitter/user/DIYgod" />
+        <button type="button" class="secondary" id="copyRsshubSampleUrl">Copy</button>
+      </div>
+      <div class="field">
+        <label for="rsshubApiUrl">RSSHub address</label>
+        <input type="text" id="rsshubApiUrl" placeholder="http://127.0.0.1:1200" spellcheck="false" />
+      </div>
+      <p class="hint">Local RSSHub instance (default <code>http://127.0.0.1:1200</code>). news_tools reverse-proxies routes with CORS. Append <code>?key=</code> if the instance uses ACCESS_KEY.</p>
+      <div class="actions" style="margin-top:0.75rem">
+        <button type="button" id="rsshubProbeBtn">Probe RSSHub</button>
+        <button type="button" class="secondary" id="rsshubSaveBtn">Save</button>
+      </div>
+      <pre class="log" id="rsshubOut" style="min-height:3.5rem;margin-top:0.75rem"></pre>
+    </details>
+
+    <details class="fold" open>
+      <summary>Install RSSHub</summary>
+      <p class="hint">RSSHub runs separately. Start a local instance, then enable this bridge and set the address.</p>
+      <ol class="hint" style="padding-left:1.2rem;margin:0.5rem 0 0;line-height:1.7">
+        <li>Docker (recommended): <code>docker run -d --name rsshub -p 1200:1200 diygod/rsshub</code></li>
+        <li>Or from source: clone <a href="https://github.com/DIYgod/RSSHub" target="_blank" rel="noopener">DIYgod/RSSHub</a>, then <code>pnpm i &amp;&amp; pnpm build &amp;&amp; pnpm start</code></li>
+        <li>Default listen: <code>http://127.0.0.1:1200</code></li>
+        <li>Optional: set <code>ACCESS_KEY</code> on the instance; clients append <code>?key=</code> on feed URLs.</li>
+      </ol>
+      <p class="hint" style="margin-top:0.85rem">Docs: <a href="https://docs.rsshub.app/" target="_blank" rel="noopener">RSSHub docs</a> · <a href="https://docs.rsshub.app/install/" target="_blank" rel="noopener">Install</a></p>
+      <p class="hint">Bridge endpoints after enable:</p>
+      <ul class="hint" style="padding-left:1.2rem;margin:0.35rem 0 0;line-height:1.65">
+        <li><code>GET /rsshub/status</code> — reachability</li>
+        <li><code>GET /rsshub/{route}</code> — reverse proxy (e.g. <code>/rsshub/twitter/user/DIYgod</code>)</li>
+      </ul>
+      <p class="hint">News Manage → rssHub baseURL example: <code>http://127.0.0.1:18080/rss_api/rsshub</code> (plus apiKey query if set).</p>
+    </details>
+    </div>
     </div>
 
     <div class="panel" id="panel-notify" role="tabpanel">
@@ -1566,6 +1654,9 @@
       if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + ak + "url=${encodeURIComponent(url)}";
       if ($("newsLyricsUrl")) $("newsLyricsUrl").value = base + "/lyrics";
       if ($("newsOpenbbRssUrl")) $("newsOpenbbRssUrl").value = base + "/openbb/rss/news/world?" + ak + "limit=20";
+      if ($("newsRsshubSampleUrl")) {
+        $("newsRsshubSampleUrl").value = base + "/rsshub/twitter/user/DIYgod" + (key ? "?" + ak.replace(/&$/, "") : "");
+      }
     }
 
     async function loadLocalIPs() {
@@ -1692,6 +1783,8 @@
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
       if (typeof s.openbbEnabled === "boolean") $("openbbEnabled").checked = s.openbbEnabled;
       if (typeof s.openbbApiUrl === "string" && $("openbbApiUrl")) $("openbbApiUrl").value = s.openbbApiUrl;
+      if (typeof s.rsshubEnabled === "boolean" && $("rsshubEnabled")) $("rsshubEnabled").checked = s.rsshubEnabled;
+      if (typeof s.rsshubApiUrl === "string" && $("rsshubApiUrl")) $("rsshubApiUrl").value = s.rsshubApiUrl;
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
       if (typeof s.chromeFetchAfterChallenge === "boolean") $("chromeFetchAfterChallenge").checked = s.chromeFetchAfterChallenge;
       if (typeof s.challengeFrontDisplay === "boolean") $("challengeFrontDisplay").checked = s.challengeFrontDisplay;
@@ -1757,6 +1850,8 @@
         ttsEnabled: !!$("ttsEnabled").checked,
         openbbEnabled: !!$("openbbEnabled").checked,
         openbbApiUrl: ($("openbbApiUrl") && $("openbbApiUrl").value || "").trim(),
+        rsshubEnabled: !!($("rsshubEnabled") && $("rsshubEnabled").checked),
+        rsshubApiUrl: ($("rsshubApiUrl") && $("rsshubApiUrl").value || "").trim(),
         humanInteract: !!$("humanInteract").checked,
         chromeFetchAfterChallenge: !!$("chromeFetchAfterChallenge").checked,
         challengeFrontDisplay: !!$("challengeFrontDisplay").checked,
@@ -1882,7 +1977,7 @@
       const bServer = s.corsBlockServerErrorEnabled ? `serverErr(${(s.corsBlockServerErrorList || []).length}@${s.corsBlockServerErrorHours}h)` : "off";
       const bHuman = s.corsBlockHumanFailEnabled ? `humanFail(${(s.corsBlockHumanFailList || []).length}@${s.corsBlockHumanFailHours}h)` : "off";
       const af = s.autoFetchEnabled ? `on(batch=${s.autoFetchBatchLimit}/${s.autoFetchBatchIntervalSec}s · every=${s.autoFetchIntervalMin}m · hist=${s.autoFetchHistoryLimit})` : "off";
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · autoFetch=${af} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled}/rsshub:${!!s.rsshubEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · autoFetch=${af} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -2450,6 +2545,27 @@
         log("OpenBB probe failed: " + (e && e.message || e));
       }
     });
+    $("rsshubEnabled")?.addEventListener("change", saveSettings);
+    $("rsshubApiUrl")?.addEventListener("change", saveSettings);
+    $("rsshubSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
+    $("copyRsshubSampleUrl")?.addEventListener("click", () => {
+      const el = $("newsRsshubSampleUrl");
+      if (!el) return;
+      navigator.clipboard.writeText(el.value).then(() => log("Copied RSSHub sample URL")).catch(() => {});
+    });
+    $("rsshubProbeBtn")?.addEventListener("click", async () => {
+      const out = $("rsshubOut");
+      try {
+        await saveSettings();
+        const r = await fetch(withApiKey("/rsshub/status"));
+        const j = await r.json();
+        if (out) out.textContent = JSON.stringify(j, null, 2);
+        log(j.reachable ? "RSSHub reachable: " + (j.apiURL || "") : "RSSHub unreachable: " + (j.error || r.status));
+      } catch (e) {
+        if (out) out.textContent = String(e && e.message || e);
+        log("RSSHub probe failed: " + (e && e.message || e));
+      }
+    });
     $("humanInteract").addEventListener("change", saveSettings);
     $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
     $("challengeFrontDisplay").addEventListener("change", saveSettings);
@@ -2760,6 +2876,19 @@
           p.classList.toggle("active", p.id === "panel-" + tab);
         });
         wrap.classList.toggle("wide", tab === "logs" || tab === "demo");
+      });
+    });
+    document.querySelectorAll("#panel-extensions .subtabs [data-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sub = btn.getAttribute("data-subtab");
+        document.querySelectorAll("#panel-extensions .subtabs [data-subtab]").forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        document.querySelectorAll("#panel-extensions .subpanel").forEach((p) => {
+          p.classList.toggle("active", p.id === "subpanel-" + sub);
+        });
       });
     });
 

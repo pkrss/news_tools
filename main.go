@@ -393,6 +393,8 @@ func main() {
 	mux.HandleFunc("/translate/install", wrapAPI(handleTranslateInstall))
 	mux.HandleFunc("/openbb", wrapAPI(handleOpenBB))
 	mux.HandleFunc("/openbb/", wrapAPI(handleOpenBB))
+	mux.HandleFunc("/rsshub", wrapAPI(handleRSSHub))
+	mux.HandleFunc("/rsshub/", wrapAPI(handleRSSHub))
 	// Desktop lyrics companion (no apiKey; gated by NotifyEnabled).
 	mux.HandleFunc("/lyrics", withCORS(withRateLimit(handleLyrics)))
 	mux.HandleFunc("/lyrics/config", withCORS(handleLyricsConfig))
