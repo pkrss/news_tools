@@ -93,8 +93,9 @@ Optional bridges under the **Extensions** tab (OpenBB + RSSHub).
 Bridge to a local [OpenBB](https://docs.openbb.co/odp/python/quickstart/rest_api) Platform API. Enable it and set the API address (default `http://127.0.0.1:6900`).
 
 ```bash
-pip install openbb-platform-api openbb-fmp openbb-yfinance
-openbb-api
+python3 -m venv ~/.local/share/pkrss-helper/openbb
+~/.local/share/pkrss-helper/openbb/bin/pip install openbb-platform-api openbb-fmp openbb-yfinance
+~/.local/share/pkrss-helper/openbb/bin/openbb-api
 ```
 
 News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy).

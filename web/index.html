@@ -1252,13 +1252,15 @@
       <summary>Install OpenBB</summary>
       <p class="hint">OpenBB runs separately. Install the platform API, then start it before enabling this bridge.</p>
       <ol class="hint" style="padding-left:1.2rem;margin:0.5rem 0 0;line-height:1.7">
-        <li>Python 3.10+ recommended. Create a venv if you like.</li>
-        <li>Install launcher + at least one news/data provider, e.g.<br>
-          <code>pip install openbb-platform-api openbb-fmp openbb-yfinance</code>
+        <li>Python 3.10+ recommended. Create a venv, e.g.<br>
+          <code>python3 -m venv ~/.local/share/pkrss-helper/openbb</code>
         </li>
-        <li>Or the fuller meta package: <code>pip install openbb</code> then <code>pip install openbb-platform-api</code></li>
-        <li>Start the API: <code>openbb-api</code> (default <code>127.0.0.1:6900</code>)</li>
-        <li>Optional network bind: <code>openbb-api --host 0.0.0.0 --port 6900</code></li>
+        <li>Install launcher + at least one news/data provider, e.g.<br>
+          <code>~/.local/share/pkrss-helper/openbb/bin/pip install openbb-platform-api openbb-fmp openbb-yfinance</code>
+        </li>
+        <li>Or the fuller meta package: <code>…/openbb/bin/pip install openbb</code> then <code>…/openbb/bin/pip install openbb-platform-api</code></li>
+        <li>Start the API: <code>~/.local/share/pkrss-helper/openbb/bin/openbb-api</code> (default <code>127.0.0.1:6900</code>)</li>
+        <li>Optional network bind: <code>…/openbb/bin/openbb-api --host 0.0.0.0 --port 6900</code></li>
         <li>Set providers/API keys via OpenBB credentials if a route needs them.</li>
       </ol>
       <p class="hint" style="margin-top:0.85rem">Docs: <a href="https://docs.openbb.co/odp/python/quickstart/rest_api" target="_blank" rel="noopener">REST API quickstart</a> · <a href="https://docs.openbb.co/odp/python/extensions/interface/openbb-api" target="_blank" rel="noopener">openbb-api</a></p>
