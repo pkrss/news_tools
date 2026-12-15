@@ -93,7 +93,7 @@ func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 		if key != "" {
 			got := strings.TrimSpace(r.URL.Query().Get("apiKey"))
 			if got == "" {
-				got = apiKeyFromRSSHubPath(r.URL.Path, key)
+				got = apiKeyFromBridgePath(r.URL.Path, key, "rsshub", "openbb")
 			}
 			if got == "" || got != key {
 				appLogs.Emit("warn", "settings", "apiKey rejected "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
@@ -108,17 +108,49 @@ func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// apiKeyFromRSSHubPath returns the path key when /rsshub/{apiKey}/… matches configured key.
-func apiKeyFromRSSHubPath(path, key string) string {
-	if key == "" || !strings.HasPrefix(path, "/rsshub/") {
+// apiKeyFromBridgePath returns the path key when /{bridge}/{apiKey}/… matches configured key.
+func apiKeyFromBridgePath(path, key string, bridges ...string) string {
+	if key == "" {
 		return ""
 	}
-	rest := strings.TrimPrefix(path, "/rsshub/")
-	seg, _, _ := strings.Cut(rest, "/")
-	if seg == key {
-		return seg
+	for _, b := range bridges {
+		prefix := "/" + b + "/"
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		rest := strings.TrimPrefix(path, prefix)
+		seg, _, _ := strings.Cut(rest, "/")
+		if seg == key {
+			return seg
+		}
 	}
 	return ""
+}
+
+// stripBridgeAPIKeyPath removes /{apiKey} (or empty-key placeholder) after a bridge root.
+func stripBridgeAPIKeyPath(path, key string) string {
+	if path == "" || path == "/" {
+		return path
+	}
+	if key != "" {
+		prefix := "/" + key
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			path = strings.TrimPrefix(path, prefix)
+			if path == "" {
+				path = "/"
+			}
+		}
+		return path
+	}
+	rest := strings.TrimPrefix(path, "/")
+	seg, after, cut := strings.Cut(rest, "/")
+	if seg == "_" || seg == "{apiKey}" {
+		if !cut || after == "" {
+			return "/"
+		}
+		return "/" + after
+	}
+	return path
 }
 
 func checkAdminAuth(w http.ResponseWriter, r *http.Request) bool {

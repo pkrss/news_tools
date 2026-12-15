@@ -1232,6 +1232,11 @@
           <span></span>
         </label>
       </div>
+      <div class="url-box" style="margin-top:0.75rem">
+        <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/_/" />
+        <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
+      </div>
+      <p class="hint">News Manage → open_bb baseURL. Append route, e.g. <code>rss/news/world?provider=fmp</code>.</p>
       <div class="field">
         <label for="openbbApiUrl">OpenBB API address</label>
         <input type="text" id="openbbApiUrl" placeholder="http://127.0.0.1:6900" spellcheck="false" />
@@ -1262,10 +1267,6 @@
         </div>
       </div>
       <p class="hint" id="openbbProviderHint" style="margin-top:0.35rem"></p>
-      <div class="url-box" style="margin-top:0.75rem">
-        <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/rss/news/world?provider=fmp&limit=20" />
-        <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
-      </div>
       <div class="actions" style="margin-top:0.75rem">
         <button type="button" id="openbbProbeBtn">Probe OpenBB</button>
         <button type="button" class="secondary" id="openbbSaveBtn">Save</button>
@@ -1349,7 +1350,7 @@
         </label>
       </div>
       <div class="url-box" style="margin-top:0.75rem">
-        <input type="text" id="newsRsshubSampleUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/rsshub/{apiKey}/" />
+        <input type="text" id="newsRsshubSampleUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/rsshub/_/" />
         <button type="button" class="secondary" id="copyRsshubSampleUrl">Copy</button>
       </div>
       <div class="field">
@@ -1379,7 +1380,7 @@
         <li><code>GET /rsshub/status</code> — reachability</li>
         <li><code>GET /rsshub/{route}</code> — reverse proxy (e.g. <code>/rsshub/twitter/user/DIYgod</code>)</li>
       </ul>
-      <p class="hint">News Manage → rssHub baseURL example: <code>http://127.0.0.1:18080/rss_api/rsshub/{apiKey}/</code> (append route, e.g. <code>twitter/user/DIYgod</code>).</p>
+      <p class="hint">News Manage → rssHub baseURL example: <code>http://127.0.0.1:18080/rss_api/rsshub/_/</code> (append route, e.g. <code>twitter/user/DIYgod</code>).</p>
       <div class="actions" style="margin-top:1rem">
         <button type="button" id="rsshubInstallBtn">Install</button>
         <button type="button" class="secondary" id="rsshubUninstallBtn">Uninstall</button>
@@ -1743,7 +1744,7 @@
       if ($("newsLyricsUrl")) $("newsLyricsUrl").value = base + "/lyrics";
       refreshOpenbbSampleURL(s);
       if ($("newsRsshubSampleUrl")) {
-        $("newsRsshubSampleUrl").value = base + "/rsshub/" + (key ? encodeURIComponent(key) : "{apiKey}") + "/";
+        $("newsRsshubSampleUrl").value = base + "/rsshub/" + (key ? encodeURIComponent(key) : "_") + "/";
       }
     }
 
@@ -1761,25 +1762,7 @@
       const el = $("newsOpenbbRssUrl");
       if (!el) return;
       const key = String(s && s.apiKey != null ? s.apiKey : ($("apiKey") && $("apiKey").value || "")).trim();
-      const ak = key ? "apiKey=" + encodeURIComponent(key) + "&" : "";
-      const provider = ($("openbbProvider") && $("openbbProvider").value || "fmp").trim();
-      let route = ($("openbbRoute") && $("openbbRoute").value || "world").trim();
-      const symbol = ($("openbbSymbol") && $("openbbSymbol").value || "").trim();
-      const outlet = ($("openbbOutlet") && $("openbbOutlet").value || "benzinga").trim();
-      const info = openbbProviderCatalog.find((p) => p.id === provider);
-      const routes = (info && info.routes) || ["world", "company"];
-      if (!routes.includes(route)) route = routes[0] || "world";
-      let path = "/openbb/rss/news/" + route;
-      const qs = [];
-      if (route === "rss") {
-        qs.push("outlet=" + encodeURIComponent(outlet || "benzinga"));
-        qs.push("fetch_body=false");
-      } else {
-        qs.push("provider=" + encodeURIComponent(provider));
-        if (route === "company" && symbol) qs.push("symbol=" + encodeURIComponent(symbol));
-      }
-      qs.push("limit=20");
-      el.value = openbbApiBase(s) + path + "?" + ak + qs.join("&");
+      el.value = openbbApiBase(s) + "/openbb/" + (key ? encodeURIComponent(key) : "_") + "/";
     }
 
     function syncOpenbbProviderFields() {
@@ -2813,8 +2796,6 @@
     $("openbbSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
     $("openbbProvider")?.addEventListener("change", () => syncOpenbbProviderFields());
     $("openbbRoute")?.addEventListener("change", () => syncOpenbbProviderFields());
-    $("openbbSymbol")?.addEventListener("input", () => refreshOpenbbSampleURL());
-    $("openbbOutlet")?.addEventListener("change", () => refreshOpenbbSampleURL());
     $("copyOpenbbRssUrl")?.addEventListener("click", () => {
       const el = $("newsOpenbbRssUrl");
       if (!el) return;

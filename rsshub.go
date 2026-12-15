@@ -35,15 +35,7 @@ func handleRSSHub(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		path = "/"
 	}
-	if key := strings.TrimSpace(appSettings.get().APIKey); key != "" {
-		prefix := "/" + key
-		if path == prefix || strings.HasPrefix(path, prefix+"/") {
-			path = strings.TrimPrefix(path, prefix)
-			if path == "" {
-				path = "/"
-			}
-		}
-	}
+	path = stripBridgeAPIKeyPath(path, strings.TrimSpace(appSettings.get().APIKey))
 	switch {
 	case path == "/status" || path == "/status/":
 		handleRSSHubStatus(w, r)
@@ -67,7 +59,7 @@ func handleRSSHubStatus(w http.ResponseWriter, r *http.Request) {
 	if s.APIKey != "" {
 		sampleBase += url.PathEscape(s.APIKey) + "/"
 	} else {
-		sampleBase += "{apiKey}/"
+		sampleBase += "_/"
 	}
 	out := map[string]any{
 		"enabled":   s.RSSHubEnabled,

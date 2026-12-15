@@ -104,7 +104,7 @@ python3 -m venv ~/.local/share/pkrss-helper/openbb
 
 News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy) and picks `provider` + news type.
 
-Providers: `fmp` (world/company, needs key), `rss` (free OpenBB News outlets), `nasdaq` / `tmx` / `yfinance` (company), `tiingo` / `finnhub` (keys). Examples: `/openbb/rss/news/world?provider=fmp`, `/openbb/rss/news/company?provider=nasdaq&symbol=NVDA`, `/openbb/rss/news/rss?outlet=benzinga`.
+News Manage → **open_bb** baseURL: `/openbb/{apiKey}/` (empty key → `_`). Append route after. Providers: `fmp` (world/company, needs key), `rss` (free outlets), `nasdaq` / `tmx` / `yfinance` (company), `tiingo` / `finnhub` (keys). Examples: `/openbb/_/rss/news/world?provider=fmp`, `/openbb/_/rss/news/company?provider=nasdaq&symbol=NVDA`, `/openbb/_/rss/news/rss?outlet=benzinga`.
 
 FMP: Extensions → OpenBB → paste `fmp_api_key` ([register](https://site.financialmodelingprep.com/register)) → Confirm (writes `~/.openbb_platform/user_settings.json` and restarts OpenBB).
 
@@ -118,7 +118,7 @@ Extensions → RSSHub → **Install / Start / Stop / Uninstall** (and optional *
 docker run -d --name rsshub -p 1200:1200 diygod/rsshub
 ```
 
-News Manage → **rssHub** baseURL: `/rsshub/{apiKey}/` (append route after). Upstream `ACCESS_KEY` still uses `?key=`.
+News Manage → **rssHub** baseURL: `/rsshub/{apiKey}/` (empty key → `_`; append route after). Upstream `ACCESS_KEY` still uses `?key=`.
 
 ## Endpoints
 

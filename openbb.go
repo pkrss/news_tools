@@ -195,6 +195,7 @@ func handleOpenBB(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		path = "/"
 	}
+	path = stripBridgeAPIKeyPath(path, strings.TrimSpace(appSettings.get().APIKey))
 	switch {
 	case path == "/status" || path == "/status/":
 		handleOpenBBStatus(w, r)
@@ -230,10 +231,17 @@ func handleOpenBBStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := openbbUpstreamBase()
+	s := appSettings.get()
+	sampleBase := publicAPIBase() + "/openbb/"
+	if s.APIKey != "" {
+		sampleBase += url.PathEscape(s.APIKey) + "/"
+	} else {
+		sampleBase += "_/"
+	}
 	out := map[string]any{
-		"enabled":   appSettings.get().OpenBBEnabled,
+		"enabled":   s.OpenBBEnabled,
 		"apiURL":    base,
-		"newsRss":   newsEndpointURL("/openbb/rss/news/world", "provider=fmp&limit=20"),
+		"newsRss":   sampleBase,
 		"providers": openbbProviderCatalog(),
 		"outlets":   openbbRSSOutlets(),
 		"reachable": false,
