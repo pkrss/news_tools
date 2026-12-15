@@ -1240,7 +1240,7 @@
         <label for="openbbApiUrl">OpenBB API address</label>
         <input type="text" id="openbbApiUrl" placeholder="http://127.0.0.1:6900" spellcheck="false" />
       </div>
-      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). news_tools proxies it with CORS and can convert news routes to RSS.</p>
+      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). news_tools proxies it with CORS and can convert news routes to RSS. World news needs an FMP API key in <code>~/.openbb_platform/user_settings.json</code>; company news defaults to yfinance (no key).</p>
       <div class="actions" style="margin-top:0.75rem">
         <button type="button" id="openbbProbeBtn">Probe OpenBB</button>
         <button type="button" class="secondary" id="openbbSaveBtn">Save</button>
@@ -1256,7 +1256,7 @@
           <code>python3 -m venv ~/.local/share/pkrss-helper/openbb</code>
         </li>
         <li>Install launcher + at least one news/data provider, e.g.<br>
-          <code>~/.local/share/pkrss-helper/openbb/bin/pip install openbb-platform-api openbb-fmp openbb-yfinance</code>
+          <code>~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,&lt;2' 'openbb-news>=1.6,&lt;2' 'openbb-fmp>=1.6,&lt;2' 'openbb-yfinance>=1.6,&lt;2'</code>
         </li>
         <li>Or the fuller meta package: <code>…/openbb/bin/pip install openbb</code> then <code>…/openbb/bin/pip install openbb-platform-api</code></li>
         <li>Start the API: <code>~/.local/share/pkrss-helper/openbb/bin/openbb-api</code> (default <code>127.0.0.1:6900</code>)</li>
@@ -1287,7 +1287,7 @@
           <span></span>
         </label>
       </div>
-      <p class="hint" id="openbbManageHint" style="margin-top:0.65rem">Default install matches the steps above (venv + platform API + FMP/yfinance).</p>
+      <p class="hint" id="openbbManageHint" style="margin-top:0.65rem">Default install matches the steps above (venv + platform API + news + FMP/yfinance).</p>
       <pre class="log" id="openbbManageOut" style="min-height:2.5rem;margin-top:0.65rem"></pre>
     </details>
     </div>

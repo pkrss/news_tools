@@ -96,11 +96,13 @@ Extensions → OpenBB → **Install / Start / Stop / Uninstall** (and optional *
 
 ```bash
 python3 -m venv ~/.local/share/pkrss-helper/openbb
-~/.local/share/pkrss-helper/openbb/bin/pip install openbb-platform-api openbb-fmp openbb-yfinance
+~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,<2' 'openbb-news>=1.6,<2' 'openbb-fmp>=1.6,<2' 'openbb-yfinance>=1.6,<2'
 ~/.local/share/pkrss-helper/openbb/bin/openbb-api
 ```
 
 News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy).
+
+World news (`/openbb/rss/news/world`) uses FMP and needs `fmp_api_key` in `~/.openbb_platform/user_settings.json`. Company news (`/openbb/rss/news/company?symbol=AAPL`) defaults to yfinance (no key).
 
 ### RSSHub
 

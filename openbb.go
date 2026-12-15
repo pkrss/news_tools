@@ -117,10 +117,16 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 	if !strings.HasPrefix(apiPath, "/api/") {
 		apiPath = "/api/v1" + path
 	}
+	q := r.URL.Query()
+	q.Del("apiKey") // helper auth only; do not forward upstream
+	// Company news works without paid keys via yfinance; world is FMP-only in this install.
+	if strings.HasPrefix(apiPath, "/api/v1/news/company") && strings.TrimSpace(q.Get("provider")) == "" {
+		q.Set("provider", "yfinance")
+	}
 	base := openbbUpstreamBase()
 	target := base + apiPath
-	if r.URL.RawQuery != "" {
-		target += "?" + r.URL.RawQuery
+	if enc := q.Encode(); enc != "" {
+		target += "?" + enc
 	}
 	body, status, err := fetchOpenBBJSON(r, target)
 	if err != nil {

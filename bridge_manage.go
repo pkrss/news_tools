@@ -194,9 +194,9 @@ func openbbInstall() error {
 	if py == "" {
 		return fmt.Errorf("venv python missing")
 	}
-	appLogs.Emit("info", "openbb", "pip install openbb-platform-api openbb-fmp openbb-yfinance…")
+	appLogs.Emit("info", "openbb", "pip install openbb-platform-api openbb-news openbb-fmp openbb-yfinance (1.x)…")
 	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pip",
-		"openbb-platform-api", "openbb-fmp", "openbb-yfinance")
+		"openbb-platform-api>=1.3,<2", "openbb-news>=1.6,<2", "openbb-fmp>=1.6,<2", "openbb-yfinance>=1.6,<2")
 	cmd.Env = append(os.Environ(), "PIP_DISABLE_PIP_VERSION_CHECK=1", "PYTHONUNBUFFERED=1")
 	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	if err := runLoggedCmd(cmd, "openbb"); err != nil {
