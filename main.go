@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
@@ -29,7 +31,7 @@ var (
 func withCORS(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		// Chrome Private Network Access: https://news.pkrss.com → http://127.0.0.1
 		w.Header().Set("Access-Control-Allow-Private-Network", "true")
@@ -146,34 +148,76 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if tryServeAutoFetch(w, r, parsed.String()) {
+		return
+	}
+
+	status, contentType, body, err := fetchRemoteRSS(r.Context(), parsed.String())
+	if err != nil {
+		var fe *rssFetchError
+		if errors.As(err, &fe) {
+			writeJSON(w, fe.Status, fe.Payload)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	maybeRecordAPIFeed(parsed.String(), status, body)
+	writeRSSBody(w, status, contentType, body, host)
+}
+
+type rssFetchError struct {
+	Status  int
+	Payload map[string]any
+}
+
+func (e *rssFetchError) Error() string {
+	if e.Payload != nil {
+		if m, ok := e.Payload["message"].(string); ok && m != "" {
+			return m
+		}
+		if er, ok := e.Payload["error"].(string); ok {
+			return er
+		}
+	}
+	return "rss fetch failed"
+}
+
+// fetchRemoteRSS fetches a feed (Chrome CF path included). Used by /rss and auto-fetch.
+func fetchRemoteRSS(ctx context.Context, rawURL string) (status int, contentType string, body []byte, err error) {
+	parsed, err := url.ParseRequestURI(rawURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return 0, "", nil, &rssFetchError{Status: http.StatusBadRequest, Payload: map[string]any{"error": "invalid_url", "message": "invalid url"}}
+	}
+	host := parsed.Hostname()
+	s := appSettings.get()
 	fetchInChrome := s.ChromeFetchAfterChallenge
-	// Cached Chrome feed bypasses temp blocks and Go HTTP.
+
 	if fetchInChrome {
 		if cached := getCachedFeed(parsed.String()); cached != nil {
 			appLogs.Emit("info", "proxy", "RSS cache hit · "+parsed.Host)
-			writeRSSBody(w, cached.StatusCode, cached.ContentType, cached.Body, host)
-			return
+			return cached.StatusCode, cached.ContentType, cached.Body, nil
 		}
 	}
 
 	if blocked, reason := s.corsTempBlocked(host); blocked {
-		// Allow another Chrome attempt for hosts that already need CF (block was often from client timeout).
 		if !(fetchInChrome && s.HumanInteract && (isChromeHost(host) || reason == "human_fail")) {
 			appLogs.Emit("warn", "proxy", "RSS blocked by temp "+reason+": "+host)
-			writeJSON(w, http.StatusForbidden, map[string]any{
-				"error":   "host_temp_blocked",
-				"message": "URL host temporarily blocked (" + reason + ")",
-				"host":    host,
-				"reason":  reason,
-			})
-			return
+			return 0, "", nil, &rssFetchError{
+				Status: http.StatusForbidden,
+				Payload: map[string]any{
+					"error":   "host_temp_blocked",
+					"message": "URL host temporarily blocked (" + reason + ")",
+					"host":    host,
+					"reason":  reason,
+				},
+			}
 		}
 		appLogs.Emit("info", "proxy", "RSS temp "+reason+" bypassed for Chrome CF path: "+host)
 	}
 
 	appLogs.Emit("info", "proxy", "RSS GET "+parsed.String())
 
-	// Known CF hosts: skip Go HTTP (always challenged) and go straight to Chrome.
 	if fetchInChrome && s.HumanInteract && isChromeHost(host) {
 		chromeBody, err := resolveCloudflareChallenge(parsed.String(), appJar, &appChallenge, true)
 		if err != nil {
@@ -181,23 +225,23 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			if !isClientCancel(err) && appSettings.addCorsBlockHumanFail(host) {
 				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
 			}
-			writeJSON(w, http.StatusForbidden, map[string]any{
-				"error":   "cloudflare_challenge_failed",
-				"message": err.Error(),
-				"url":     parsed.String(),
-			})
-			return
+			return 0, "", nil, &rssFetchError{
+				Status: http.StatusForbidden,
+				Payload: map[string]any{
+					"error":   "cloudflare_challenge_failed",
+					"message": err.Error(),
+					"url":     parsed.String(),
+				},
+			}
 		}
 		appSettings.clearCorsTempBlocksForHost(host)
-		writeRSSBody(w, chromeBody.StatusCode, chromeBody.ContentType, chromeBody.Body, host)
-		return
+		return chromeBody.StatusCode, chromeBody.ContentType, chromeBody.Body, nil
 	}
 
 	client := outboundClient(15*time.Second, appJar)
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, parsed.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		http.Error(w, "failed to create request", http.StatusInternalServerError)
-		return
+		return 0, "", nil, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", rssAcceptHeader)
@@ -205,15 +249,13 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 	resp, err := client.Do(req)
 	if err != nil {
 		appLogs.Emit("error", "proxy", "RSS fetch failed: "+err.Error())
-		http.Error(w, "fetch failed: "+err.Error(), http.StatusBadGateway)
-		return
+		return 0, "", nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if err != nil {
 		appLogs.Emit("error", "proxy", "RSS read failed: "+err.Error())
-		http.Error(w, "read failed: "+err.Error(), http.StatusBadGateway)
-		return
+		return 0, "", nil, err
 	}
 
 	if isCloudflareBlocked(string(body)) {
@@ -221,23 +263,27 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 		if appSettings.addCorsBlockHumanFail(host) {
 			appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
 		}
-		writeJSON(w, http.StatusForbidden, map[string]any{
-			"error":   "cloudflare_blocked",
-			"message": "Cloudflare blocked access (WAF/IP); human verify cannot clear this",
-			"url":     parsed.String(),
-		})
-		return
+		return 0, "", nil, &rssFetchError{
+			Status: http.StatusForbidden,
+			Payload: map[string]any{
+				"error":   "cloudflare_blocked",
+				"message": "Cloudflare blocked access (WAF/IP); human verify cannot clear this",
+				"url":     parsed.String(),
+			},
+		}
 	}
 
 	if isCloudflareChallenge(resp.StatusCode, resp.Header, body) {
 		if !appSettings.get().HumanInteract {
 			appLogs.Emit("warn", "proxy", "Cloudflare challenge blocked (humanInteract=false): "+parsed.String())
-			writeJSON(w, http.StatusForbidden, map[string]any{
-				"error":   "cloudflare_challenge",
-				"message": "Cloudflare challenge detected; enable humanInteract to verify in a browser",
-				"url":     parsed.String(),
-			})
-			return
+			return 0, "", nil, &rssFetchError{
+				Status: http.StatusForbidden,
+				Payload: map[string]any{
+					"error":   "cloudflare_challenge",
+					"message": "Cloudflare challenge detected; enable humanInteract to verify in a browser",
+					"url":     parsed.String(),
+				},
+			}
 		}
 
 		chromeBody, err := resolveCloudflareChallenge(parsed.String(), appJar, &appChallenge, fetchInChrome)
@@ -246,12 +292,14 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 			if !isClientCancel(err) && appSettings.addCorsBlockHumanFail(host) {
 				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
 			}
-			writeJSON(w, http.StatusForbidden, map[string]any{
-				"error":   "cloudflare_challenge_failed",
-				"message": err.Error(),
-				"url":     parsed.String(),
-			})
-			return
+			return 0, "", nil, &rssFetchError{
+				Status: http.StatusForbidden,
+				Payload: map[string]any{
+					"error":   "cloudflare_challenge_failed",
+					"message": err.Error(),
+					"url":     parsed.String(),
+				},
+			}
 		}
 
 		if fetchInChrome && chromeBody != nil {
@@ -260,48 +308,49 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 				if appSettings.addCorsBlockHumanFail(host) {
 					appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
 				}
-				writeJSON(w, http.StatusForbidden, map[string]any{
-					"error":   "cloudflare_challenge_persisted",
-					"message": "Still blocked after verification; try again",
-					"url":     parsed.String(),
-				})
-				return
+				return 0, "", nil, &rssFetchError{
+					Status: http.StatusForbidden,
+					Payload: map[string]any{
+						"error":   "cloudflare_challenge_persisted",
+						"message": "Still blocked after verification; try again",
+						"url":     parsed.String(),
+					},
+				}
 			}
 			appSettings.clearCorsTempBlocksForHost(host)
-			writeRSSBody(w, chromeBody.StatusCode, chromeBody.ContentType, chromeBody.Body, host)
-			return
+			return chromeBody.StatusCode, chromeBody.ContentType, chromeBody.Body, nil
 		}
 
 		appLogs.Emit("info", "proxy", "Cloudflare verification OK, retrying fetch (Go HTTP)")
-		resp2, err := client.Do(req.Clone(r.Context()))
+		resp2, err := client.Do(req.Clone(ctx))
 		if err != nil {
 			appLogs.Emit("error", "proxy", "RSS retry failed: "+err.Error())
-			http.Error(w, "fetch after challenge failed: "+err.Error(), http.StatusBadGateway)
-			return
+			return 0, "", nil, err
 		}
 		body, err = io.ReadAll(resp2.Body)
 		resp2.Body.Close()
 		if err != nil {
 			appLogs.Emit("error", "proxy", "RSS retry read failed: "+err.Error())
-			http.Error(w, "read after challenge failed: "+err.Error(), http.StatusBadGateway)
-			return
+			return 0, "", nil, err
 		}
 		if isCloudflareChallenge(resp2.StatusCode, resp2.Header, body) {
 			appLogs.Emit("error", "proxy", "Still blocked after verification: "+parsed.String())
 			if appSettings.addCorsBlockHumanFail(host) {
 				appLogs.Emit("warn", "proxy", "temp block human_fail: "+host)
 			}
-			writeJSON(w, http.StatusForbidden, map[string]any{
-				"error":   "cloudflare_challenge_persisted",
-				"message": "Still blocked after verification; try again",
-				"url":     parsed.String(),
-			})
-			return
+			return 0, "", nil, &rssFetchError{
+				Status: http.StatusForbidden,
+				Payload: map[string]any{
+					"error":   "cloudflare_challenge_persisted",
+					"message": "Still blocked after verification; try again",
+					"url":     parsed.String(),
+				},
+			}
 		}
 		resp = resp2
 	}
 
-	writeRSSBody(w, resp.StatusCode, resp.Header.Get("Content-Type"), body, host)
+	return resp.StatusCode, resp.Header.Get("Content-Type"), body, nil
 }
 
 func openBrowser(url string) {
@@ -326,6 +375,8 @@ func main() {
 	mux.HandleFunc("/api/settings", withCORS(withAdminAuth(handleSettings)))
 	mux.HandleFunc("/api/status", withCORS(withAdminAuth(handleStatus)))
 	mux.HandleFunc("/api/local-ips", withCORS(withAdminAuth(handleLocalIPs)))
+	mux.HandleFunc("/api/autofetch/feeds", withCORS(withAdminAuth(handleAutoFetchFeeds)))
+	mux.HandleFunc("/api/autofetch/opml", withCORS(withAdminAuth(handleAutoFetchOPML)))
 	mux.HandleFunc("/api/logs/ws", withAdminAuth(appLogs.ServeWS))
 	mux.HandleFunc("/rss", wrapAPI(handleRSS))
 	mux.HandleFunc("/tts", wrapAPI(handleTTSAudio))
@@ -361,6 +412,9 @@ func main() {
 		log.Fatal(err)
 	}
 	mux.Handle("/", withAdminAuthHandler(http.FileServer(http.FS(static))))
+
+	appAutoFetch.start()
+	appAutoFetch.onSettings(appSettings.get())
 
 	log.Printf("pkrss-local-helper listening on http://%s", addr)
 	go func() {

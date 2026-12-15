@@ -104,10 +104,12 @@ News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JS
 | `/api/settings` | GET/POST | `{…, notifyEnabled, notifyLyrics, notifyShowTranslation, …}` |
 | `/api/status` | GET | Settings + challenge state |
 | `/api/local-ips` | GET | Local IPv4 addresses for API host picker |
+| `/api/autofetch/feeds` | GET/DELETE | Auto-fetch feed list (`?url=` to delete) |
+| `/api/autofetch/opml` | GET/POST | Export / import OPML for auto-fetch feeds |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 
 When **Basic → Security** has a non-empty username or password, the control panel and `/api/settings`, `/api/status`, `/api/local-ips`, `/api/logs/ws` require HTTP Basic Auth (`Authorization: Basic …`). News-facing APIs still use `apiKey` only.
-| `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF |
+| `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF. With auto-fetch on and no pagination, serves latest 20 cached items when available |
 | `/tts` | GET/POST | `{text\|q, lang?, voice?, rate?}` → `audio/wav` |
 | `/tts/speak` | POST | Queue local system speak (`loop` optional) |
 | `/tts/stop` | POST | Stop local speak loop |

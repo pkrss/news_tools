@@ -43,6 +43,13 @@ type Settings struct {
 	CorsBlockHumanFailEnabled   bool            `json:"corsBlockHumanFailEnabled"`
 	CorsBlockHumanFailHours     int             `json:"corsBlockHumanFailHours"`
 	CorsBlockHumanFailList      []CorsTempBlock `json:"corsBlockHumanFailList"`
+	AutoFetchEnabled            bool            `json:"autoFetchEnabled"`
+	AutoFetchRecordAPI          bool            `json:"autoFetchRecordAPI"`
+	AutoFetchBatchLimit         int             `json:"autoFetchBatchLimit"`
+	AutoFetchBatchIntervalSec   int             `json:"autoFetchBatchIntervalSec"`
+	AutoFetchIntervalMin        int             `json:"autoFetchIntervalMin"`
+	AutoFetchFaultTolerance     int             `json:"autoFetchFaultTolerance"`
+	AutoFetchHistoryLimit       int             `json:"autoFetchHistoryLimit"`
 	RateLimitEnabled            bool            `json:"rateLimitEnabled"`
 	RateLimitPerMinute          int             `json:"rateLimitPerMinute"`
 	ProxyEnabled                bool            `json:"proxyEnabled"`
@@ -78,6 +85,13 @@ func defaultSettings() Settings {
 		CorsBlockHumanFailEnabled:   true,
 		CorsBlockHumanFailHours:     72,
 		CorsBlockHumanFailList:      nil,
+		AutoFetchEnabled:            false,
+		AutoFetchRecordAPI:          true,
+		AutoFetchBatchLimit:         10,
+		AutoFetchBatchIntervalSec:   10,
+		AutoFetchIntervalMin:        5,
+		AutoFetchFaultTolerance:     2,
+		AutoFetchHistoryLimit:       100,
 		RateLimitEnabled:            false,
 		RateLimitPerMinute:          60,
 		ProxyEnabled:                false,
@@ -143,6 +157,36 @@ func normalizeSettings(s Settings) Settings {
 	out.CorsBlockHumanFailHours = clampBlockHours(out.CorsBlockHumanFailHours)
 	out.CorsBlockServerErrorList = normalizeTempBlocks(out.CorsBlockServerErrorList)
 	out.CorsBlockHumanFailList = normalizeTempBlocks(out.CorsBlockHumanFailList)
+	if out.AutoFetchBatchLimit <= 0 {
+		out.AutoFetchBatchLimit = 10
+	}
+	if out.AutoFetchBatchLimit > 200 {
+		out.AutoFetchBatchLimit = 200
+	}
+	if out.AutoFetchBatchIntervalSec <= 0 {
+		out.AutoFetchBatchIntervalSec = 10
+	}
+	if out.AutoFetchBatchIntervalSec > 3600 {
+		out.AutoFetchBatchIntervalSec = 3600
+	}
+	if out.AutoFetchIntervalMin <= 0 {
+		out.AutoFetchIntervalMin = 5
+	}
+	if out.AutoFetchIntervalMin > 24*60 {
+		out.AutoFetchIntervalMin = 24 * 60
+	}
+	if out.AutoFetchFaultTolerance < 0 {
+		out.AutoFetchFaultTolerance = 0
+	}
+	if out.AutoFetchFaultTolerance > 100 {
+		out.AutoFetchFaultTolerance = 100
+	}
+	if out.AutoFetchHistoryLimit <= 0 {
+		out.AutoFetchHistoryLimit = 100
+	}
+	if out.AutoFetchHistoryLimit > 5000 {
+		out.AutoFetchHistoryLimit = 5000
+	}
 	if out.ChallengeCloseDelaySec < 0 {
 		out.ChallengeCloseDelaySec = 0
 	}
@@ -362,6 +406,30 @@ func newSettingsStore() *settingsStore {
 			s.CorsEnabled = true
 			dirty = true
 		}
+		if _, has := raw["autoFetchRecordAPI"]; !has {
+			s.AutoFetchRecordAPI = true
+			dirty = true
+		}
+		if _, has := raw["autoFetchBatchLimit"]; !has {
+			s.AutoFetchBatchLimit = 10
+			dirty = true
+		}
+		if _, has := raw["autoFetchBatchIntervalSec"]; !has {
+			s.AutoFetchBatchIntervalSec = 10
+			dirty = true
+		}
+		if _, has := raw["autoFetchIntervalMin"]; !has {
+			s.AutoFetchIntervalMin = 5
+			dirty = true
+		}
+		if _, has := raw["autoFetchFaultTolerance"]; !has {
+			s.AutoFetchFaultTolerance = 2
+			dirty = true
+		}
+		if _, has := raw["autoFetchHistoryLimit"]; !has {
+			s.AutoFetchHistoryLimit = 100
+			dirty = true
+		}
 		if _, has := raw["translateEnabled"]; !has {
 			s.TranslateEnabled = true
 			dirty = true
@@ -402,7 +470,28 @@ func (st *settingsStore) set(s Settings) Settings {
 	out := st.s
 	st.mu.Unlock()
 	appLyrics.syncFromSettings(out)
+	appAutoFetch.onSettings(out)
 	return out
+}
+
+// appendCorsBlacklist adds host to the CORS blacklist (creates list if needed).
+func (st *settingsStore) appendCorsBlacklist(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	host = strings.TrimPrefix(host, "*.")
+	if host == "" {
+		return false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, h := range st.s.CorsBlacklist {
+		if h == host {
+			return false
+		}
+	}
+	st.s.CorsBlacklist = append(st.s.CorsBlacklist, host)
+	st.s = normalizeSettings(st.s)
+	saveSettingsToDisk(st.s)
+	return true
 }
 
 // addCorsBlockServerError records a timed host block after 404/5xx.
@@ -489,6 +578,16 @@ func (s Settings) summary() string {
 	}
 	if s.CorsBlockHumanFailEnabled {
 		parts = append(parts, "blockHumanFail="+strconv.Itoa(len(s.CorsBlockHumanFailList))+"@"+strconv.Itoa(s.CorsBlockHumanFailHours)+"h")
+	}
+	parts = append(parts, "autoFetch="+strconv.FormatBool(s.AutoFetchEnabled))
+	if s.AutoFetchEnabled {
+		parts = append(parts,
+			"autoFetchRecord="+strconv.FormatBool(s.AutoFetchRecordAPI),
+			"autoFetchBatch="+strconv.Itoa(s.AutoFetchBatchLimit)+"/"+strconv.Itoa(s.AutoFetchBatchIntervalSec)+"s",
+			"autoFetchInterval="+strconv.Itoa(s.AutoFetchIntervalMin)+"m",
+			"autoFetchFault="+strconv.Itoa(s.AutoFetchFaultTolerance),
+			"autoFetchHist="+strconv.Itoa(s.AutoFetchHistoryLimit),
+		)
 	}
 	parts = append(parts, "rateLimit="+strconv.FormatBool(s.RateLimitEnabled))
 	if s.RateLimitEnabled {

@@ -1014,6 +1014,62 @@
     </details>
 
     <details class="fold" open>
+      <summary>Auto-fetch</summary>
+      <p class="hint">Background-fetch saved feeds into a local store. When enabled, <code>/rss</code> without pagination returns the latest 20 cached items. Respects CORS black/white lists. Fault tolerance (blacklist host after consecutive failures) only works while CORS blacklist is on.</p>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="autoFetchEnabled">Enable auto-fetch</label>
+          <span class="desc">Fetch feeds on a schedule and serve from local cache.</span>
+        </div>
+        <label class="switch" title="Enable auto-fetch">
+          <input type="checkbox" id="autoFetchEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="autoFetchRecordAPI">Record API requests</label>
+          <span class="desc">Default on. Add feeds that clients fetch successfully via <code>/rss</code>.</span>
+        </div>
+        <label class="switch" title="Record successful API feed URLs">
+          <input type="checkbox" id="autoFetchRecordAPI" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="autoFetchBatchLimit">Batch limit</label>
+          <input type="number" id="autoFetchBatchLimit" min="1" max="200" step="1" value="10" />
+        </div>
+        <div class="field">
+          <label for="autoFetchBatchIntervalSec">Batch interval (sec)</label>
+          <input type="number" id="autoFetchBatchIntervalSec" min="1" max="3600" step="1" value="10" />
+        </div>
+        <div class="field">
+          <label for="autoFetchIntervalMin">Fetch interval (min / feed)</label>
+          <input type="number" id="autoFetchIntervalMin" min="1" max="1440" step="1" value="5" />
+        </div>
+        <div class="field">
+          <label for="autoFetchFaultTolerance">Fault tolerance</label>
+          <input type="number" id="autoFetchFaultTolerance" min="0" max="100" step="1" value="2" disabled />
+        </div>
+        <div class="field">
+          <label for="autoFetchHistoryLimit">Feed history limit</label>
+          <input type="number" id="autoFetchHistoryLimit" min="1" max="5000" step="1" value="100" />
+        </div>
+      </div>
+      <div class="actions" style="margin-bottom:0.85rem">
+        <button type="button" class="secondary" id="autoFetchImportOpml">Import OPML</button>
+        <button type="button" class="secondary" id="autoFetchExportOpml">Export OPML</button>
+        <input type="file" id="autoFetchOpmlFile" accept=".opml,.xml,text/xml,application/xml" hidden />
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label>Feeds</label>
+        <div class="temp-block-list" id="autoFetchFeedList"></div>
+      </div>
+    </details>
+
+    <details class="fold" open>
       <summary>Human interaction</summary>
       <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. After verify, the tab closes after a short delay (configurable). Profile cookies + feed cache (~30 min) allow silent reuse until clearance expires.</p>
       <div class="row">
@@ -1651,6 +1707,13 @@
         $("corsBlockHumanFailHours").value = String(s.corsBlockHumanFailHours);
       }
       if (Array.isArray(s.corsBlockHumanFailList)) corsBlockHumanFailList = normalizeTempBlockList(s.corsBlockHumanFailList);
+      if (typeof s.autoFetchEnabled === "boolean") $("autoFetchEnabled").checked = s.autoFetchEnabled;
+      if (typeof s.autoFetchRecordAPI === "boolean") $("autoFetchRecordAPI").checked = s.autoFetchRecordAPI;
+      if (typeof s.autoFetchBatchLimit === "number" && s.autoFetchBatchLimit > 0) $("autoFetchBatchLimit").value = String(s.autoFetchBatchLimit);
+      if (typeof s.autoFetchBatchIntervalSec === "number" && s.autoFetchBatchIntervalSec > 0) $("autoFetchBatchIntervalSec").value = String(s.autoFetchBatchIntervalSec);
+      if (typeof s.autoFetchIntervalMin === "number" && s.autoFetchIntervalMin > 0) $("autoFetchIntervalMin").value = String(s.autoFetchIntervalMin);
+      if (typeof s.autoFetchFaultTolerance === "number" && s.autoFetchFaultTolerance >= 0) $("autoFetchFaultTolerance").value = String(s.autoFetchFaultTolerance);
+      if (typeof s.autoFetchHistoryLimit === "number" && s.autoFetchHistoryLimit > 0) $("autoFetchHistoryLimit").value = String(s.autoFetchHistoryLimit);
       if (typeof s.rateLimitEnabled === "boolean") $("rateLimitEnabled").checked = s.rateLimitEnabled;
       if (typeof s.rateLimitPerMinute === "number" && s.rateLimitPerMinute > 0) {
         $("rateLimitPerMinute").value = String(s.rateLimitPerMinute);
@@ -1664,14 +1727,21 @@
       adminAuthWasOn = !!(s.adminUser || s.adminPassword);
       syncCorsFilterFields();
       syncNetworkFields();
+      syncAutoFetchFields();
       refreshTempBlockLists();
       refreshNewsURLs(s);
+      loadAutoFetchFeeds().catch(() => {});
     }
 
     function collectSettings() {
       const rpm = parseInt($("rateLimitPerMinute").value, 10);
       const hServer = parseInt($("corsBlockServerErrorHours").value, 10);
       const hHuman = parseInt($("corsBlockHumanFailHours").value, 10);
+      const batchLimit = parseInt($("autoFetchBatchLimit").value, 10);
+      const batchInterval = parseInt($("autoFetchBatchIntervalSec").value, 10);
+      const fetchInterval = parseInt($("autoFetchIntervalMin").value, 10);
+      const faultTol = parseInt($("autoFetchFaultTolerance").value, 10);
+      const histLimit = parseInt($("autoFetchHistoryLimit").value, 10);
       return {
         apiPrefix: ($("apiPrefix").value || "").trim(),
         apiKey: ($("apiKey").value || "").trim(),
@@ -1699,6 +1769,13 @@
         corsBlockHumanFailEnabled: !!$("corsBlockHumanFailEnabled").checked,
         corsBlockHumanFailHours: Number.isFinite(hHuman) && hHuman > 0 ? hHuman : 72,
         corsBlockHumanFailList: corsBlockHumanFailList.slice(),
+        autoFetchEnabled: !!$("autoFetchEnabled").checked,
+        autoFetchRecordAPI: !!$("autoFetchRecordAPI").checked,
+        autoFetchBatchLimit: Number.isFinite(batchLimit) && batchLimit > 0 ? batchLimit : 10,
+        autoFetchBatchIntervalSec: Number.isFinite(batchInterval) && batchInterval > 0 ? batchInterval : 10,
+        autoFetchIntervalMin: Number.isFinite(fetchInterval) && fetchInterval > 0 ? fetchInterval : 5,
+        autoFetchFaultTolerance: Number.isFinite(faultTol) && faultTol >= 0 ? faultTol : 2,
+        autoFetchHistoryLimit: Number.isFinite(histLimit) && histLimit > 0 ? histLimit : 100,
         rateLimitEnabled: !!$("rateLimitEnabled").checked,
         rateLimitPerMinute: Number.isFinite(rpm) && rpm > 0 ? rpm : 60,
         proxyEnabled: !!$("proxyEnabled").checked,
@@ -1719,6 +1796,50 @@
       $("corsBlockServerErrorHours").disabled = !blockServerOn;
       const blockHumanOn = !!$("corsBlockHumanFailEnabled").checked;
       $("corsBlockHumanFailHours").disabled = !blockHumanOn;
+      syncAutoFetchFields();
+    }
+
+    function syncAutoFetchFields() {
+      const blackOn = !!$("corsBlacklistEnabled").checked;
+      if ($("autoFetchFaultTolerance")) $("autoFetchFaultTolerance").disabled = !blackOn;
+    }
+
+    function renderAutoFetchFeeds(feeds) {
+      const el = $("autoFetchFeedList");
+      if (!el) return;
+      el.innerHTML = "";
+      if (!Array.isArray(feeds) || !feeds.length) {
+        el.innerHTML = '<div class="empty">None</div>';
+        return;
+      }
+      feeds.forEach((f) => {
+        const row = document.createElement("div");
+        row.className = "temp-block-row";
+        row.innerHTML =
+          "<div><code></code> <span class=\"meta\"></span></div>" +
+          "<button type=\"button\" class=\"secondary\" data-feed-url=\"\">Delete</button>";
+        row.querySelector("code").textContent = f.title ? f.title + " — " + f.url : f.url;
+        const bits = [];
+        if (f.source) bits.push(f.source);
+        if (typeof f.itemCount === "number") bits.push(f.itemCount + " items");
+        if (f.failCount) bits.push("fail×" + f.failCount);
+        row.querySelector(".meta").textContent = bits.join(" · ");
+        row.querySelector("button").setAttribute("data-feed-url", f.url);
+        el.appendChild(row);
+      });
+    }
+
+    async function loadAutoFetchFeeds() {
+      const r = await fetch("/api/autofetch/feeds");
+      if (!r.ok) return;
+      const j = await r.json();
+      renderAutoFetchFeeds(j.feeds || []);
+    }
+
+    async function deleteAutoFetchFeed(url) {
+      const r = await fetch("/api/autofetch/feeds?url=" + encodeURIComponent(url), { method: "DELETE" });
+      if (!r.ok) throw new Error("delete failed");
+      await loadAutoFetchFeeds();
     }
 
     function syncNetworkFields() {
@@ -1755,7 +1876,8 @@
         : (s.corsBlacklistEnabled ? `blacklist(${(s.corsBlacklist || []).length})` : "off");
       const bServer = s.corsBlockServerErrorEnabled ? `serverErr(${(s.corsBlockServerErrorList || []).length}@${s.corsBlockServerErrorHours}h)` : "off";
       const bHuman = s.corsBlockHumanFailEnabled ? `humanFail(${(s.corsBlockHumanFailList || []).length}@${s.corsBlockHumanFailHours}h)` : "off";
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      const af = s.autoFetchEnabled ? `on(batch=${s.autoFetchBatchLimit}/${s.autoFetchBatchIntervalSec}s · every=${s.autoFetchIntervalMin}m · hist=${s.autoFetchHistoryLimit})` : "off";
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · autoFetch=${af} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -1798,6 +1920,9 @@
           }
           if (Array.isArray(j.settings.corsBlockHumanFailList)) {
             corsBlockHumanFailList = normalizeTempBlockList(j.settings.corsBlockHumanFailList);
+          }
+          if (Array.isArray(j.settings.corsBlacklist) && $("corsBlacklist")) {
+            $("corsBlacklist").value = formatHostList(j.settings.corsBlacklist);
           }
           refreshTempBlockLists();
         }
@@ -2349,6 +2474,50 @@
       const btn = ev.target.closest("button[data-host]");
       if (!btn) return;
       removeTempBlock(btn.getAttribute("data-kind"), btn.getAttribute("data-host"));
+    });
+    $("autoFetchEnabled")?.addEventListener("change", saveSettings);
+    $("autoFetchRecordAPI")?.addEventListener("change", saveSettings);
+    $("autoFetchBatchLimit")?.addEventListener("change", saveSettings);
+    $("autoFetchBatchIntervalSec")?.addEventListener("change", saveSettings);
+    $("autoFetchIntervalMin")?.addEventListener("change", saveSettings);
+    $("autoFetchFaultTolerance")?.addEventListener("change", saveSettings);
+    $("autoFetchHistoryLimit")?.addEventListener("change", saveSettings);
+    $("autoFetchFeedList")?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-feed-url]");
+      if (!btn) return;
+      deleteAutoFetchFeed(btn.getAttribute("data-feed-url")).then(() => log("Feed removed")).catch((e) => log("Delete failed: " + e.message));
+    });
+    $("autoFetchImportOpml")?.addEventListener("click", () => $("autoFetchOpmlFile")?.click());
+    $("autoFetchOpmlFile")?.addEventListener("change", async () => {
+      const input = $("autoFetchOpmlFile");
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const r = await fetch("/api/autofetch/opml", { method: "POST", headers: { "Content-Type": "text/xml" }, body: text });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.status);
+        renderAutoFetchFeeds(j.feeds || []);
+        log("OPML imported: +" + (j.added || 0) + " feeds");
+      } catch (e) {
+        log("OPML import failed: " + (e && e.message || e));
+      }
+      input.value = "";
+    });
+    $("autoFetchExportOpml")?.addEventListener("click", async () => {
+      try {
+        const r = await fetch("/api/autofetch/opml");
+        if (!r.ok) throw new Error(String(r.status));
+        const blob = await r.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "feeds.opml";
+        a.click();
+        URL.revokeObjectURL(a.href);
+        log("OPML exported");
+      } catch (e) {
+        log("OPML export failed: " + (e && e.message || e));
+      }
     });
     $("rateLimitEnabled").addEventListener("change", () => { syncNetworkFields(); saveSettings(); });
     $("rateLimitPerMinute").addEventListener("change", saveSettings);
