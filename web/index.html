@@ -1286,7 +1286,7 @@
         </label>
       </div>
       <div class="url-box" style="margin-top:0.75rem">
-        <input type="text" id="newsRsshubSampleUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/rsshub/twitter/user/DIYgod" />
+        <input type="text" id="newsRsshubSampleUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/rsshub/{apiKey}/" />
         <button type="button" class="secondary" id="copyRsshubSampleUrl">Copy</button>
       </div>
       <div class="field">
@@ -1316,7 +1316,7 @@
         <li><code>GET /rsshub/status</code> — reachability</li>
         <li><code>GET /rsshub/{route}</code> — reverse proxy (e.g. <code>/rsshub/twitter/user/DIYgod</code>)</li>
       </ul>
-      <p class="hint">News Manage → rssHub baseURL example: <code>http://127.0.0.1:18080/rss_api/rsshub</code> (plus apiKey query if set).</p>
+      <p class="hint">News Manage → rssHub baseURL example: <code>http://127.0.0.1:18080/rss_api/rsshub/{apiKey}/</code> (append route, e.g. <code>twitter/user/DIYgod</code>).</p>
     </details>
     </div>
     </div>
@@ -1655,7 +1655,7 @@
       if ($("newsLyricsUrl")) $("newsLyricsUrl").value = base + "/lyrics";
       if ($("newsOpenbbRssUrl")) $("newsOpenbbRssUrl").value = base + "/openbb/rss/news/world?" + ak + "limit=20";
       if ($("newsRsshubSampleUrl")) {
-        $("newsRsshubSampleUrl").value = base + "/rsshub/twitter/user/DIYgod" + (key ? "?" + ak.replace(/&$/, "") : "");
+        $("newsRsshubSampleUrl").value = base + "/rsshub/" + (key ? encodeURIComponent(key) : "{apiKey}") + "/";
       }
     }
 

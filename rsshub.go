@@ -35,6 +35,15 @@ func handleRSSHub(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		path = "/"
 	}
+	if key := strings.TrimSpace(appSettings.get().APIKey); key != "" {
+		prefix := "/" + key
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			path = strings.TrimPrefix(path, prefix)
+			if path == "" {
+				path = "/"
+			}
+		}
+	}
 	switch {
 	case path == "/status" || path == "/status/":
 		handleRSSHubStatus(w, r)
@@ -50,10 +59,17 @@ func handleRSSHubStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := rsshubUpstreamBase()
+	s := appSettings.get()
+	sampleBase := publicAPIBase() + "/rsshub/"
+	if s.APIKey != "" {
+		sampleBase += url.PathEscape(s.APIKey) + "/"
+	} else {
+		sampleBase += "{apiKey}/"
+	}
 	out := map[string]any{
-		"enabled":   appSettings.get().RSSHubEnabled,
+		"enabled":   s.RSSHubEnabled,
 		"apiURL":    base,
-		"sampleRss": newsEndpointURL("/rsshub/twitter/user/DIYgod", ""),
+		"sampleRss": sampleBase,
 		"reachable": false,
 	}
 	client := outboundClient(5*time.Second, nil)

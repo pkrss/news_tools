@@ -92,6 +92,9 @@ func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 		key := strings.TrimSpace(appSettings.get().APIKey)
 		if key != "" {
 			got := strings.TrimSpace(r.URL.Query().Get("apiKey"))
+			if got == "" {
+				got = apiKeyFromRSSHubPath(r.URL.Path, key)
+			}
 			if got == "" || got != key {
 				appLogs.Emit("warn", "settings", "apiKey rejected "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
 				writeJSON(w, http.StatusUnauthorized, map[string]any{
@@ -103,6 +106,19 @@ func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// apiKeyFromRSSHubPath returns the path key when /rsshub/{apiKey}/… matches configured key.
+func apiKeyFromRSSHubPath(path, key string) string {
+	if key == "" || !strings.HasPrefix(path, "/rsshub/") {
+		return ""
+	}
+	rest := strings.TrimPrefix(path, "/rsshub/")
+	seg, _, _ := strings.Cut(rest, "/")
+	if seg == key {
+		return seg
+	}
+	return ""
 }
 
 func checkAdminAuth(w http.ResponseWriter, r *http.Request) bool {

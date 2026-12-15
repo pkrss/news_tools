@@ -107,7 +107,7 @@ Bridge to a local [RSSHub](https://docs.rsshub.app/) instance. Enable it and set
 docker run -d --name rsshub -p 1200:1200 diygod/rsshub
 ```
 
-News Manage → **rssHub** baseURL can point at `/rsshub` (reverse proxy + CORS). Append `?key=` when the instance uses `ACCESS_KEY`.
+News Manage → **rssHub** baseURL: `/rsshub/{apiKey}/` (append route after). Upstream `ACCESS_KEY` still uses `?key=`.
 
 ## Endpoints
 
