@@ -1187,15 +1187,15 @@
           <span></span>
         </label>
       </div>
+      <div class="url-box" style="margin-top:0.75rem">
+        <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/rss/news/world?limit=20" />
+        <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
+      </div>
       <div class="field">
         <label for="openbbApiUrl">OpenBB API address</label>
         <input type="text" id="openbbApiUrl" placeholder="http://127.0.0.1:6900" spellcheck="false" />
       </div>
       <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). news_tools proxies it with CORS and can convert news routes to RSS.</p>
-      <div class="url-box" style="margin-top:0.75rem">
-        <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/rss/news/world?limit=20" />
-        <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
-      </div>
       <div class="actions" style="margin-top:0.75rem">
         <button type="button" id="openbbProbeBtn">Probe OpenBB</button>
         <button type="button" class="secondary" id="openbbSaveBtn">Save</button>
