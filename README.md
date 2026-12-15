@@ -2,6 +2,8 @@
 
 Local helper for [news.pkrss.com/v2](https://news.pkrss.com/v2/).
 
+Docs / demo site: [https://news-tools.pkrss.com/](https://news-tools.pkrss.com/) — project overview and a static preview of the control panel UI.
+
 Listens on `0.0.0.0:18080` (all interfaces) so the web app can:
 
 - Proxy RSS fetches (CORS)
