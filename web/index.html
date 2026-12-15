@@ -3451,7 +3451,7 @@
       .catch((e) => log("Init failed: " + e.message));
     connectLogsWS();
     setInterval(refreshHealth, 30000);
-    setInterval(pollStatus, 1500);
+    setInterval(pollStatus, 30000);
   </script>
 </body>
 </html>
