@@ -1676,15 +1676,22 @@
       logEl.scrollTop = logEl.scrollHeight;
     }
 
+    let serverOnline = false;
+
     async function refreshHealth() {
+      const wasOnline = serverOnline;
       try {
         const r = await fetch("/health");
         if (!r.ok) throw new Error("health");
+        serverOnline = true;
         $("healthDot").className = "dot ok";
         $("healthText").textContent = t("online");
+        if (!wasOnline) connectLogsWS();
       } catch {
+        serverOnline = false;
         $("healthDot").className = "dot bad";
         $("healthText").textContent = t("offline");
+        stopLogsWS();
       }
     }
 
@@ -3115,6 +3122,7 @@
     let logFilter = "all";
     let logPaused = false;
     let wsReconnectTimer = null;
+    let logsWs = null;
 
     function setWsStatus(ok, text) {
       $("wsDot").className = "dot " + (ok ? "ok" : "bad");
@@ -3146,9 +3154,29 @@
       if (!logPaused) renderLiveLog();
     }
 
+    function stopLogsWS() {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+      if (logsWs) {
+        const ws = logsWs;
+        logsWs = null;
+        ws.onclose = null;
+        try { ws.close(); } catch {}
+      }
+      setWsStatus(false, "Offline — not connecting");
+    }
+
     function connectLogsWS() {
+      if (!serverOnline) {
+        setWsStatus(false, "Offline — not connecting");
+        return;
+      }
+      if (logsWs && (logsWs.readyState === WebSocket.OPEN || logsWs.readyState === WebSocket.CONNECTING)) return;
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(proto + "//" + location.host + "/api/logs/ws");
+      logsWs = ws;
       setWsStatus(false, "Connecting…");
       ws.onopen = () => setWsStatus(true, "Live · connected");
       ws.onmessage = (ev) => {
@@ -3156,6 +3184,11 @@
         catch { pushLiveEntry({ level: "info", category: "system", message: String(ev.data) }); }
       };
       ws.onclose = () => {
+        if (logsWs === ws) logsWs = null;
+        if (!serverOnline) {
+          setWsStatus(false, "Offline — not connecting");
+          return;
+        }
         setWsStatus(false, "Disconnected — retrying…");
         clearTimeout(wsReconnectTimer);
         wsReconnectTimer = setTimeout(connectLogsWS, 1500);
@@ -3510,7 +3543,6 @@
         ]);
       })
       .catch((e) => log("Init failed: " + e.message));
-    connectLogsWS();
     setInterval(refreshHealth, 30000);
     setInterval(pollStatus, 30000);
   </script>
