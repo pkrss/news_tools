@@ -159,14 +159,11 @@ type openbbProviderInfo struct {
 }
 
 func openbbProviderCatalog() []openbbProviderInfo {
+	// OpenBB 2.x: openbb-news (RSS) + nasdaq/tmx. fmp/tiingo/yfinance have no 2.x packages yet.
 	return []openbbProviderInfo{
-		{ID: "fmp", Label: "Financial Modeling Prep", Routes: []string{"world", "company"}, NeedsKey: true, Hint: "World + company; needs FMP API key"},
 		{ID: "rss", Label: "OpenBB News RSS", Routes: []string{"rss"}, NeedsKey: false, Hint: "Free outlets (benzinga, bbc, axios, …); no API key"},
 		{ID: "nasdaq", Label: "Nasdaq", Routes: []string{"company"}, NeedsKey: false, NeedsSymbol: true, Hint: "US company news; no API key"},
 		{ID: "tmx", Label: "TMX", Routes: []string{"company"}, NeedsKey: false, NeedsSymbol: true, Hint: "North America / Canada company news; no API key"},
-		{ID: "yfinance", Label: "Yahoo Finance", Routes: []string{"company"}, NeedsKey: false, NeedsSymbol: true, Hint: "Company news; no API key"},
-		{ID: "tiingo", Label: "Tiingo", Routes: []string{"world", "company"}, NeedsKey: true, Hint: "Free-tier API key; world + company"},
-		{ID: "finnhub", Label: "Finnhub", Routes: []string{"company"}, NeedsKey: true, NeedsSymbol: true, Hint: "Free-tier API key; company news"},
 	}
 }
 
@@ -307,6 +304,10 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 		if strings.TrimSpace(q.Get("outlet")) == "" && strings.TrimSpace(q.Get("source")) == "" {
 			q.Set("outlet", "benzinga")
 		}
+		// Upstream default benzinga→markets is often empty; prefer Latest.
+		if strings.EqualFold(strings.TrimSpace(q.Get("outlet")), "benzinga") && strings.TrimSpace(q.Get("source")) == "" {
+			q.Set("source", "benzinga_main")
+		}
 		if strings.TrimSpace(q.Get("fetch_body")) == "" {
 			q.Set("fetch_body", "false")
 		}
@@ -319,13 +320,14 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 		if strings.TrimSpace(q.Get("outlet")) == "" {
 			q.Set("outlet", "benzinga")
 		}
+		if strings.EqualFold(strings.TrimSpace(q.Get("outlet")), "benzinga") && strings.TrimSpace(q.Get("source")) == "" {
+			q.Set("source", "benzinga_main")
+		}
 		if strings.TrimSpace(q.Get("fetch_body")) == "" {
 			q.Set("fetch_body", "false")
 		}
 	} else if strings.HasPrefix(apiPath, "/api/v1/news/company") {
-		q.Set("provider", "yfinance")
-	} else if strings.HasPrefix(apiPath, "/api/v1/news/world") {
-		q.Set("provider", "fmp")
+		q.Set("provider", "nasdaq")
 	}
 	if strings.HasPrefix(apiPath, "/api/v1/news/company") && strings.TrimSpace(q.Get("symbol")) == "" {
 		http.Error(w, "missing query param: symbol", http.StatusBadRequest)

@@ -194,10 +194,13 @@ func openbbInstall() error {
 	if py == "" {
 		return fmt.Errorf("venv python missing")
 	}
-	appLogs.Emit("info", "openbb", "pip install openbb-platform-api openbb-news openbb-fmp openbb-yfinance openbb-tmx openbb-tiingo openbb-nasdaq (1.x)…")
+	// Drop 1.x-only providers that conflict with openbb-core 2 (fmp/tiingo/yfinance/benzinga).
+	_ = runLoggedCmd(exec.Command(py, "-m", "pip", "uninstall", "-y",
+		"openbb-fmp", "openbb-tiingo", "openbb-yfinance", "openbb-benzinga"), "openbb")
+	appLogs.Emit("info", "openbb", "pip install openbb-platform-api openbb-news openbb-nasdaq openbb-tmx (2.x)…")
 	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pip",
-		"openbb-platform-api>=1.3,<2", "openbb-news>=1.6,<2", "openbb-fmp>=1.6,<2", "openbb-yfinance>=1.6,<2",
-		"openbb-tmx>=1.6,<2", "openbb-tiingo>=1.6,<2", "openbb-nasdaq>=1.3,<2")
+		"openbb-platform-api>=2.0,<3", "openbb-news>=2.0,<3",
+		"openbb-nasdaq>=2.0,<3", "openbb-tmx>=2.0,<3")
 	cmd.Env = append(os.Environ(), "PIP_DISABLE_PIP_VERSION_CHECK=1", "PYTHONUNBUFFERED=1")
 	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	if err := runLoggedCmd(cmd, "openbb"); err != nil {

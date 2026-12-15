@@ -1236,12 +1236,12 @@
         <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/_/" />
         <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
       </div>
-      <p class="hint">News Manage → open_bb baseURL. Append route, e.g. <code>rss/news/world?provider=fmp</code>.</p>
+      <p class="hint">News Manage → open_bb baseURL. Append route, e.g. <code>rss/news/rss?outlet=benzinga</code>.</p>
       <div class="field">
         <label for="openbbApiUrl">OpenBB API address</label>
         <input type="text" id="openbbApiUrl" placeholder="http://127.0.0.1:6900" spellcheck="false" />
       </div>
-      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). Choose a news provider below; FMP needs an API key, while OpenBB News RSS / Nasdaq / TMX / Yahoo are free.</p>
+      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). OpenBB 2.x: News RSS outlets (free), Nasdaq / TMX company news.</p>
       <div class="grid2" style="margin-top:0.75rem">
         <div class="field">
           <label for="openbbProvider">Provider</label>
@@ -1274,7 +1274,7 @@
       <pre class="log" id="openbbOut" style="min-height:3.5rem;margin-top:0.75rem"></pre>
 
       <h3 style="margin:1.1rem 0 0.5rem;font-size:0.95rem">FMP API key</h3>
-      <p class="hint">Required for provider <strong>Financial Modeling Prep</strong> (world / company). Get a free key:</p>
+      <p class="hint">Optional legacy credential (OpenBB 2.x has no <code>openbb-fmp</code> package yet). Stored in user_settings if you still need it:</p>
       <ol class="hint" style="padding-left:1.2rem;margin:0.35rem 0 0.65rem;line-height:1.7">
         <li>Open <a href="https://site.financialmodelingprep.com/register" target="_blank" rel="noopener">FMP register</a> and create an account.</li>
         <li>Confirm email, then open the dashboard API key page (or <a href="https://site.financialmodelingprep.com/developer/docs/dashboard" target="_blank" rel="noopener">dashboard</a>).</li>
@@ -1298,21 +1298,18 @@
           <code>python3 -m venv ~/.local/share/pkrss-helper/openbb</code>
         </li>
         <li>Install launcher + at least one news/data provider, e.g.<br>
-          <code>~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,&lt;2' 'openbb-news>=1.6,&lt;2' 'openbb-fmp>=1.6,&lt;2' 'openbb-yfinance>=1.6,&lt;2' 'openbb-tmx>=1.6,&lt;2' 'openbb-tiingo>=1.6,&lt;2' 'openbb-nasdaq>=1.3,&lt;2'</code>
+          <code>~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=2.0,&lt;3' 'openbb-news>=2.0,&lt;3' 'openbb-nasdaq>=2.0,&lt;3' 'openbb-tmx>=2.0,&lt;3'</code>
         </li>
-        <li>Or the fuller meta package: <code>…/openbb/bin/pip install openbb</code> then <code>…/openbb/bin/pip install openbb-platform-api</code></li>
+        <li>Or the fuller meta package: <code>…/openbb/bin/pip install 'openbb>=5'</code></li>
         <li>Start the API: <code>~/.local/share/pkrss-helper/openbb/bin/openbb-api</code> (default <code>127.0.0.1:6900</code>)</li>
         <li>Optional network bind: <code>…/openbb/bin/openbb-api --host 0.0.0.0 --port 6900</code></li>
-        <li>Set FMP / Tiingo / Finnhub keys in OpenBB credentials when those providers are used.</li>
       </ol>
       <p class="hint" style="margin-top:0.85rem">Docs: <a href="https://docs.openbb.co/odp/python/quickstart/rest_api" target="_blank" rel="noopener">REST API quickstart</a> · <a href="https://docs.openbb.co/odp/python/extensions/interface/openbb-api" target="_blank" rel="noopener">openbb-api</a></p>
       <p class="hint">Bridge endpoints after enable:</p>
       <ul class="hint" style="padding-left:1.2rem;margin:0.35rem 0 0;line-height:1.65">
         <li><code>GET /openbb/providers</code> — provider + RSS outlet catalog</li>
-        <li><code>GET /openbb/rss/news/world?provider=fmp&amp;limit=20</code> — FMP world news → RSS</li>
-        <li><code>GET /openbb/rss/news/company?provider=fmp&amp;symbol=AAPL</code> — FMP company news → RSS</li>
-        <li><code>GET /openbb/rss/news/company?provider=nasdaq&amp;symbol=NVDA</code> — free Nasdaq company news</li>
         <li><code>GET /openbb/rss/news/rss?outlet=benzinga</code> — free OpenBB News RSS outlet</li>
+        <li><code>GET /openbb/rss/news/company?provider=nasdaq&amp;symbol=NVDA</code> — free Nasdaq company news</li>
         <li><code>GET /openbb/api/v1/…</code> — JSON reverse proxy</li>
       </ul>
       <div class="actions" style="margin-top:1rem">
@@ -1817,13 +1814,9 @@
         fillOpenbbProviderSelects(j.providers || [], j.outlets || []);
       } catch {
         fillOpenbbProviderSelects([
-          { id: "fmp", label: "Financial Modeling Prep", routes: ["world", "company"], needsKey: true, hint: "Needs FMP API key" },
           { id: "rss", label: "OpenBB News RSS", routes: ["rss"], needsKey: false, hint: "Free RSS outlets" },
           { id: "nasdaq", label: "Nasdaq", routes: ["company"], needsKey: false, needsSymbol: true },
           { id: "tmx", label: "TMX", routes: ["company"], needsKey: false, needsSymbol: true },
-          { id: "yfinance", label: "Yahoo Finance", routes: ["company"], needsKey: false, needsSymbol: true },
-          { id: "tiingo", label: "Tiingo", routes: ["world", "company"], needsKey: true },
-          { id: "finnhub", label: "Finnhub", routes: ["company"], needsKey: true, needsSymbol: true },
         ], [
           { id: "benzinga", label: "Benzinga" },
           { id: "axios", label: "Axios" },

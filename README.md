@@ -98,15 +98,11 @@ Extensions → OpenBB → **Install / Start / Stop / Uninstall** (and optional *
 
 ```bash
 python3 -m venv ~/.local/share/pkrss-helper/openbb
-~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,<2' 'openbb-news>=1.6,<2' 'openbb-fmp>=1.6,<2' 'openbb-yfinance>=1.6,<2' 'openbb-tmx>=1.6,<2' 'openbb-tiingo>=1.6,<2' 'openbb-nasdaq>=1.3,<2'
+~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=2.0,<3' 'openbb-news>=2.0,<3' 'openbb-nasdaq>=2.0,<3' 'openbb-tmx>=2.0,<3'
 ~/.local/share/pkrss-helper/openbb/bin/openbb-api
 ```
 
-News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy) and picks `provider` + news type.
-
-News Manage → **open_bb** baseURL: `/openbb/{apiKey}/` (empty key → `_`). Append route after. Providers: `fmp` (world/company, needs key), `rss` (free outlets), `nasdaq` / `tmx` / `yfinance` (company), `tiingo` / `finnhub` (keys). Examples: `/openbb/_/rss/news/world?provider=fmp`, `/openbb/_/rss/news/company?provider=nasdaq&symbol=NVDA`, `/openbb/_/rss/news/rss?outlet=benzinga`.
-
-FMP: Extensions → OpenBB → paste `fmp_api_key` ([register](https://site.financialmodelingprep.com/register)) → Confirm (writes `~/.openbb_platform/user_settings.json` and restarts OpenBB).
+News Manage → **open_bb** baseURL: `/openbb/{apiKey}/` (empty key → `_`). Append route after. Providers (OpenBB 2.x): `rss` (free outlets), `nasdaq` / `tmx` (company). Examples: `/openbb/_/rss/news/rss?outlet=benzinga`, `/openbb/_/rss/news/company?provider=nasdaq&symbol=NVDA`.
 
 ### RSSHub
 
