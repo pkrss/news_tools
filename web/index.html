@@ -1438,7 +1438,7 @@
         <button type="button" id="demoOk">OK</button>
       </div>
       <div class="demo-frame-wrap" id="demoFrameWrap">
-        <iframe id="demoFrame" title="DEMO" src="https://news.pkrss.com/v2/" allowfullscreen></iframe>
+        <iframe id="demoFrame" title="DEMO" allowfullscreen></iframe>
       </div>
     </div>
 
@@ -3061,6 +3061,7 @@
 
     // —— Tabs ——
     const wrap = $("wrap");
+    let demoLoaded = false;
     document.querySelectorAll(".tabs [data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const tab = btn.getAttribute("data-tab");
@@ -3073,6 +3074,10 @@
           p.classList.toggle("active", p.id === "panel-" + tab);
         });
         wrap.classList.toggle("wide", tab === "logs" || tab === "demo");
+        if (tab === "demo" && !demoLoaded) {
+          demoLoaded = true;
+          loadDemoUrl();
+        }
       });
     });
     document.querySelectorAll("#panel-extensions .subtabs [data-subtab]").forEach((btn) => {
