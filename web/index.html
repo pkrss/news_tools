@@ -1232,23 +1232,48 @@
           <span></span>
         </label>
       </div>
-      <div class="url-box" style="margin-top:0.75rem">
-        <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/rss/news/world?limit=20" />
-        <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
-      </div>
       <div class="field">
         <label for="openbbApiUrl">OpenBB API address</label>
         <input type="text" id="openbbApiUrl" placeholder="http://127.0.0.1:6900" spellcheck="false" />
       </div>
-      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). news_tools proxies it with CORS and can convert news routes to RSS. World news needs an FMP API key; company news defaults to yfinance (no key).</p>
+      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). Choose a news provider below; FMP needs an API key, while OpenBB News RSS / Nasdaq / TMX / Yahoo are free.</p>
+      <div class="grid2" style="margin-top:0.75rem">
+        <div class="field">
+          <label for="openbbProvider">Provider</label>
+          <select id="openbbProvider"></select>
+        </div>
+        <div class="field" id="openbbRouteField">
+          <label for="openbbRoute">News type</label>
+          <select id="openbbRoute">
+            <option value="world">World news</option>
+            <option value="company">Company news</option>
+            <option value="rss">RSS outlet</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field" id="openbbSymbolField">
+          <label for="openbbSymbol">Symbol</label>
+          <input type="text" id="openbbSymbol" placeholder="AAPL" spellcheck="false" />
+        </div>
+        <div class="field" id="openbbOutletField" hidden>
+          <label for="openbbOutlet">RSS outlet</label>
+          <select id="openbbOutlet"></select>
+        </div>
+      </div>
+      <p class="hint" id="openbbProviderHint" style="margin-top:0.35rem"></p>
+      <div class="url-box" style="margin-top:0.75rem">
+        <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/rss/news/world?provider=fmp&limit=20" />
+        <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
+      </div>
       <div class="actions" style="margin-top:0.75rem">
         <button type="button" id="openbbProbeBtn">Probe OpenBB</button>
         <button type="button" class="secondary" id="openbbSaveBtn">Save</button>
       </div>
       <pre class="log" id="openbbOut" style="min-height:3.5rem;margin-top:0.75rem"></pre>
 
-      <h3 style="margin:1.1rem 0 0.5rem;font-size:0.95rem">FMP API key (world news)</h3>
-      <p class="hint">OpenBB world news uses Financial Modeling Prep only. Get a free key:</p>
+      <h3 style="margin:1.1rem 0 0.5rem;font-size:0.95rem">FMP API key</h3>
+      <p class="hint">Required for provider <strong>Financial Modeling Prep</strong> (world / company). Get a free key:</p>
       <ol class="hint" style="padding-left:1.2rem;margin:0.35rem 0 0.65rem;line-height:1.7">
         <li>Open <a href="https://site.financialmodelingprep.com/register" target="_blank" rel="noopener">FMP register</a> and create an account.</li>
         <li>Confirm email, then open the dashboard API key page (or <a href="https://site.financialmodelingprep.com/developer/docs/dashboard" target="_blank" rel="noopener">dashboard</a>).</li>
@@ -1272,19 +1297,21 @@
           <code>python3 -m venv ~/.local/share/pkrss-helper/openbb</code>
         </li>
         <li>Install launcher + at least one news/data provider, e.g.<br>
-          <code>~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,&lt;2' 'openbb-news>=1.6,&lt;2' 'openbb-fmp>=1.6,&lt;2' 'openbb-yfinance>=1.6,&lt;2'</code>
+          <code>~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,&lt;2' 'openbb-news>=1.6,&lt;2' 'openbb-fmp>=1.6,&lt;2' 'openbb-yfinance>=1.6,&lt;2' 'openbb-tmx>=1.6,&lt;2' 'openbb-tiingo>=1.6,&lt;2' 'openbb-nasdaq>=1.3,&lt;2'</code>
         </li>
         <li>Or the fuller meta package: <code>…/openbb/bin/pip install openbb</code> then <code>…/openbb/bin/pip install openbb-platform-api</code></li>
         <li>Start the API: <code>~/.local/share/pkrss-helper/openbb/bin/openbb-api</code> (default <code>127.0.0.1:6900</code>)</li>
         <li>Optional network bind: <code>…/openbb/bin/openbb-api --host 0.0.0.0 --port 6900</code></li>
-        <li>Set providers/API keys via OpenBB credentials if a route needs them.</li>
+        <li>Set FMP / Tiingo / Finnhub keys in OpenBB credentials when those providers are used.</li>
       </ol>
       <p class="hint" style="margin-top:0.85rem">Docs: <a href="https://docs.openbb.co/odp/python/quickstart/rest_api" target="_blank" rel="noopener">REST API quickstart</a> · <a href="https://docs.openbb.co/odp/python/extensions/interface/openbb-api" target="_blank" rel="noopener">openbb-api</a></p>
       <p class="hint">Bridge endpoints after enable:</p>
       <ul class="hint" style="padding-left:1.2rem;margin:0.35rem 0 0;line-height:1.65">
-        <li><code>GET /openbb/status</code> — reachability</li>
-        <li><code>GET /openbb/rss/news/world?limit=20</code> — RSS for world news</li>
-        <li><code>GET /openbb/rss/news/company?symbol=AAPL</code> — RSS for company news</li>
+        <li><code>GET /openbb/providers</code> — provider + RSS outlet catalog</li>
+        <li><code>GET /openbb/rss/news/world?provider=fmp&amp;limit=20</code> — FMP world news → RSS</li>
+        <li><code>GET /openbb/rss/news/company?provider=fmp&amp;symbol=AAPL</code> — FMP company news → RSS</li>
+        <li><code>GET /openbb/rss/news/company?provider=nasdaq&amp;symbol=NVDA</code> — free Nasdaq company news</li>
+        <li><code>GET /openbb/rss/news/rss?outlet=benzinga</code> — free OpenBB News RSS outlet</li>
         <li><code>GET /openbb/api/v1/…</code> — JSON reverse proxy</li>
       </ul>
       <div class="actions" style="margin-top:1rem">
@@ -1303,7 +1330,7 @@
           <span></span>
         </label>
       </div>
-      <p class="hint" id="openbbManageHint" style="margin-top:0.65rem">Default install matches the steps above (venv + platform API + news + FMP/yfinance).</p>
+      <p class="hint" id="openbbManageHint" style="margin-top:0.65rem">Default install: platform API + news + FMP/yfinance/TMX/Tiingo/Nasdaq.</p>
       <pre class="log" id="openbbManageOut" style="min-height:2.5rem;margin-top:0.65rem"></pre>
     </details>
     </div>
@@ -1714,9 +1741,113 @@
       if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + ak + "q={text}&tl={target}";
       if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + ak + "url=${encodeURIComponent(url)}";
       if ($("newsLyricsUrl")) $("newsLyricsUrl").value = base + "/lyrics";
-      if ($("newsOpenbbRssUrl")) $("newsOpenbbRssUrl").value = base + "/openbb/rss/news/world?" + ak + "limit=20";
+      refreshOpenbbSampleURL(s);
       if ($("newsRsshubSampleUrl")) {
         $("newsRsshubSampleUrl").value = base + "/rsshub/" + (key ? encodeURIComponent(key) : "{apiKey}") + "/";
+      }
+    }
+
+    let openbbProviderCatalog = [];
+    let openbbOutletCatalog = [];
+
+    function openbbApiBase(s) {
+      const prefix = String(s && s.apiPrefix != null ? s.apiPrefix : ($("apiPrefix") && $("apiPrefix").value || ""))
+        .trim().replace(/^\/+|\/+$/g, "");
+      const host = selectedApiHost();
+      return "http://" + host + ":18080" + (prefix ? "/" + prefix : "");
+    }
+
+    function refreshOpenbbSampleURL(s) {
+      const el = $("newsOpenbbRssUrl");
+      if (!el) return;
+      const key = String(s && s.apiKey != null ? s.apiKey : ($("apiKey") && $("apiKey").value || "")).trim();
+      const ak = key ? "apiKey=" + encodeURIComponent(key) + "&" : "";
+      const provider = ($("openbbProvider") && $("openbbProvider").value || "fmp").trim();
+      let route = ($("openbbRoute") && $("openbbRoute").value || "world").trim();
+      const symbol = ($("openbbSymbol") && $("openbbSymbol").value || "").trim();
+      const outlet = ($("openbbOutlet") && $("openbbOutlet").value || "benzinga").trim();
+      const info = openbbProviderCatalog.find((p) => p.id === provider);
+      const routes = (info && info.routes) || ["world", "company"];
+      if (!routes.includes(route)) route = routes[0] || "world";
+      let path = "/openbb/rss/news/" + route;
+      const qs = [];
+      if (route === "rss") {
+        qs.push("outlet=" + encodeURIComponent(outlet || "benzinga"));
+        qs.push("fetch_body=false");
+      } else {
+        qs.push("provider=" + encodeURIComponent(provider));
+        if (route === "company" && symbol) qs.push("symbol=" + encodeURIComponent(symbol));
+      }
+      qs.push("limit=20");
+      el.value = openbbApiBase(s) + path + "?" + ak + qs.join("&");
+    }
+
+    function syncOpenbbProviderFields() {
+      const provider = ($("openbbProvider") && $("openbbProvider").value || "fmp").trim();
+      const info = openbbProviderCatalog.find((p) => p.id === provider) || { routes: ["world", "company"] };
+      const routes = info.routes || ["world", "company"];
+      const routeSel = $("openbbRoute");
+      if (routeSel) {
+        const prev = routeSel.value;
+        routeSel.innerHTML = routes.map((r) => {
+          const label = r === "world" ? "World news" : r === "company" ? "Company news" : "RSS outlet";
+          return '<option value="' + r + '">' + label + "</option>";
+        }).join("");
+        routeSel.value = routes.includes(prev) ? prev : routes[0];
+      }
+      const route = (routeSel && routeSel.value) || routes[0] || "world";
+      const needSymbol = route === "company";
+      const needOutlet = route === "rss" || provider === "rss";
+      if ($("openbbSymbolField")) $("openbbSymbolField").hidden = !needSymbol;
+      if ($("openbbOutletField")) $("openbbOutletField").hidden = !needOutlet;
+      if ($("openbbProviderHint")) $("openbbProviderHint").textContent = info.hint || "";
+      refreshOpenbbSampleURL();
+    }
+
+    function fillOpenbbProviderSelects(providers, outlets) {
+      if (Array.isArray(providers) && providers.length) openbbProviderCatalog = providers;
+      if (Array.isArray(outlets) && outlets.length) openbbOutletCatalog = outlets;
+      const pSel = $("openbbProvider");
+      if (pSel && openbbProviderCatalog.length) {
+        const prev = pSel.value || "fmp";
+        pSel.innerHTML = openbbProviderCatalog.map((p) =>
+          '<option value="' + p.id + '">' + (p.label || p.id) + "</option>"
+        ).join("");
+        pSel.value = openbbProviderCatalog.some((p) => p.id === prev) ? prev : openbbProviderCatalog[0].id;
+      }
+      const oSel = $("openbbOutlet");
+      if (oSel && openbbOutletCatalog.length) {
+        const prev = oSel.value || "benzinga";
+        oSel.innerHTML = openbbOutletCatalog.map((o) =>
+          '<option value="' + o.id + '">' + (o.label || o.id) + "</option>"
+        ).join("");
+        oSel.value = openbbOutletCatalog.some((o) => o.id === prev) ? prev : openbbOutletCatalog[0].id;
+      }
+      syncOpenbbProviderFields();
+    }
+
+    async function loadOpenbbProviderCatalog() {
+      try {
+        const r = await fetch(withApiKey("/openbb/providers"));
+        if (!r.ok) throw new Error(String(r.status));
+        const j = await r.json();
+        fillOpenbbProviderSelects(j.providers || [], j.outlets || []);
+      } catch {
+        fillOpenbbProviderSelects([
+          { id: "fmp", label: "Financial Modeling Prep", routes: ["world", "company"], needsKey: true, hint: "Needs FMP API key" },
+          { id: "rss", label: "OpenBB News RSS", routes: ["rss"], needsKey: false, hint: "Free RSS outlets" },
+          { id: "nasdaq", label: "Nasdaq", routes: ["company"], needsKey: false, needsSymbol: true },
+          { id: "tmx", label: "TMX", routes: ["company"], needsKey: false, needsSymbol: true },
+          { id: "yfinance", label: "Yahoo Finance", routes: ["company"], needsKey: false, needsSymbol: true },
+          { id: "tiingo", label: "Tiingo", routes: ["world", "company"], needsKey: true },
+          { id: "finnhub", label: "Finnhub", routes: ["company"], needsKey: true, needsSymbol: true },
+        ], [
+          { id: "benzinga", label: "Benzinga" },
+          { id: "axios", label: "Axios" },
+          { id: "bbc", label: "BBC" },
+          { id: "fortune", label: "Fortune" },
+          { id: "globenewswire", label: "GlobeNewswire" },
+        ]);
       }
     }
 
@@ -2680,6 +2811,10 @@
     $("openbbApiUrl")?.addEventListener("change", saveSettings);
     $("openbbAutostart")?.addEventListener("change", saveSettings);
     $("openbbSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
+    $("openbbProvider")?.addEventListener("change", () => syncOpenbbProviderFields());
+    $("openbbRoute")?.addEventListener("change", () => syncOpenbbProviderFields());
+    $("openbbSymbol")?.addEventListener("input", () => refreshOpenbbSampleURL());
+    $("openbbOutlet")?.addEventListener("change", () => refreshOpenbbSampleURL());
     $("copyOpenbbRssUrl")?.addEventListener("click", () => {
       const el = $("newsOpenbbRssUrl");
       if (!el) return;
@@ -2693,6 +2828,7 @@
         const j = await r.json();
         if (out) out.textContent = JSON.stringify(j, null, 2);
         if (j.managed) applyBridgeManageStatus("openbb", j.managed);
+        if (j.providers || j.outlets) fillOpenbbProviderSelects(j.providers || [], j.outlets || []);
         log(j.reachable ? "OpenBB reachable: " + (j.apiURL || "") : "OpenBB unreachable: " + (j.error || r.status));
       } catch (e) {
         if (out) out.textContent = String(e && e.message || e);
@@ -3540,6 +3676,7 @@
     loadSettings()
       .then(() => loadLocalIPs())
       .then(() => applyUiLanguage())
+      .then(() => loadOpenbbProviderCatalog())
       .then(() => {
         refreshHealth();
         return Promise.all([

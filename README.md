@@ -98,13 +98,15 @@ Extensions → OpenBB → **Install / Start / Stop / Uninstall** (and optional *
 
 ```bash
 python3 -m venv ~/.local/share/pkrss-helper/openbb
-~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,<2' 'openbb-news>=1.6,<2' 'openbb-fmp>=1.6,<2' 'openbb-yfinance>=1.6,<2'
+~/.local/share/pkrss-helper/openbb/bin/pip install 'openbb-platform-api>=1.3,<2' 'openbb-news>=1.6,<2' 'openbb-fmp>=1.6,<2' 'openbb-yfinance>=1.6,<2' 'openbb-tmx>=1.6,<2' 'openbb-tiingo>=1.6,<2' 'openbb-nasdaq>=1.3,<2'
 ~/.local/share/pkrss-helper/openbb/bin/openbb-api
 ```
 
-News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy).
+News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy) and picks `provider` + news type.
 
-World news (`/openbb/rss/news/world`) uses FMP. In Extensions → OpenBB, paste `fmp_api_key` (from [FMP register](https://site.financialmodelingprep.com/register)) and Confirm — writes `~/.openbb_platform/user_settings.json` and restarts OpenBB. Company news (`/openbb/rss/news/company?symbol=AAPL`) defaults to yfinance (no key).
+Providers: `fmp` (world/company, needs key), `rss` (free OpenBB News outlets), `nasdaq` / `tmx` / `yfinance` (company), `tiingo` / `finnhub` (keys). Examples: `/openbb/rss/news/world?provider=fmp`, `/openbb/rss/news/company?provider=nasdaq&symbol=NVDA`, `/openbb/rss/news/rss?outlet=benzinga`.
+
+FMP: Extensions → OpenBB → paste `fmp_api_key` ([register](https://site.financialmodelingprep.com/register)) → Confirm (writes `~/.openbb_platform/user_settings.json` and restarts OpenBB).
 
 ### RSSHub
 
@@ -144,10 +146,12 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/translate` | GET/POST | `{q\|text, source?, target, split?}` or `{items:[…]}` |
 | `/translate/engines` | GET | Argos status + install hints + available packs |
 | `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |
-| `/openbb/status` | GET | OpenBB bridge status (`openbbEnabled`, `openbbApiUrl`, `managed`) |
+| `/openbb/status` | GET | OpenBB bridge status (`openbbEnabled`, `openbbApiUrl`, `managed`, providers) |
+| `/openbb/providers` | GET | Provider + RSS outlet catalog (always on) |
 | `/openbb/manage` | GET/POST | Managed install/start/stop/uninstall; `set_fmp_key` + `{fmpApiKey}` |
-| `/openbb/rss/news/world` | GET | Proxy OpenBB world news → RSS |
-| `/openbb/rss/news/company` | GET | Proxy OpenBB company news → RSS (`symbol=`) |
+| `/openbb/rss/news/world` | GET | World news → RSS (`provider=fmp\|tiingo`) |
+| `/openbb/rss/news/company` | GET | Company news → RSS (`provider=`, `symbol=`) |
+| `/openbb/rss/news/rss` | GET | OpenBB News RSS outlet → RSS (`outlet=`) |
 | `/openbb/api/v1/…` | GET/POST | JSON reverse proxy to configured OpenBB API |
 | `/rsshub/status` | GET | RSSHub bridge status (`rsshubEnabled`, `rsshubApiUrl`, `managed`) |
 | `/rsshub/manage` | GET/POST | Managed Docker install/start/stop/uninstall (`{action}`) |

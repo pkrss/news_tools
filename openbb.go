@@ -132,6 +132,64 @@ func openbbUpstreamBase() string {
 	return normalizeOpenBBAPIURL(appSettings.get().OpenBBAPIURL)
 }
 
+// normalizeOpenBBProvider maps UI aliases to OpenBB provider ids.
+func normalizeOpenBBProvider(raw string) string {
+	p := strings.ToLower(strings.TrimSpace(raw))
+	switch p {
+	case "", "auto":
+		return ""
+	case "financialmodelingprep", "fmp":
+		return "fmp"
+	case "yahoo", "yahoo_finance":
+		return "yfinance"
+	case "openbb-news", "openbb_news", "news-rss", "news_rss":
+		return "rss"
+	default:
+		return p
+	}
+}
+
+type openbbProviderInfo struct {
+	ID          string   `json:"id"`
+	Label       string   `json:"label"`
+	Routes      []string `json:"routes"` // world | company | rss
+	NeedsKey    bool     `json:"needsKey"`
+	NeedsSymbol bool     `json:"needsSymbol"` // true if every route needs symbol
+	Hint        string   `json:"hint,omitempty"`
+}
+
+func openbbProviderCatalog() []openbbProviderInfo {
+	return []openbbProviderInfo{
+		{ID: "fmp", Label: "Financial Modeling Prep", Routes: []string{"world", "company"}, NeedsKey: true, Hint: "World + company; needs FMP API key"},
+		{ID: "rss", Label: "OpenBB News RSS", Routes: []string{"rss"}, NeedsKey: false, Hint: "Free outlets (benzinga, bbc, axios, …); no API key"},
+		{ID: "nasdaq", Label: "Nasdaq", Routes: []string{"company"}, NeedsKey: false, NeedsSymbol: true, Hint: "US company news; no API key"},
+		{ID: "tmx", Label: "TMX", Routes: []string{"company"}, NeedsKey: false, NeedsSymbol: true, Hint: "North America / Canada company news; no API key"},
+		{ID: "yfinance", Label: "Yahoo Finance", Routes: []string{"company"}, NeedsKey: false, NeedsSymbol: true, Hint: "Company news; no API key"},
+		{ID: "tiingo", Label: "Tiingo", Routes: []string{"world", "company"}, NeedsKey: true, Hint: "Free-tier API key; world + company"},
+		{ID: "finnhub", Label: "Finnhub", Routes: []string{"company"}, NeedsKey: true, NeedsSymbol: true, Hint: "Free-tier API key; company news"},
+	}
+}
+
+func openbbRSSOutlets() []map[string]string {
+	// Common openbb-news outlets (default feeds). Full list via upstream /api/v1/news/rss_providers.
+	ids := []struct{ id, label string }{
+		{"benzinga", "Benzinga"},
+		{"axios", "Axios"},
+		{"bbc", "BBC"},
+		{"fortune", "Fortune"},
+		{"globenewswire", "GlobeNewswire"},
+		{"google_news", "Google News"},
+		{"fox_news", "Fox News"},
+		{"cbc", "CBC"},
+		{"drudge_report", "Drudge Report"},
+	}
+	out := make([]map[string]string, 0, len(ids))
+	for _, o := range ids {
+		out = append(out, map[string]string{"id": o.id, "label": o.label})
+	}
+	return out
+}
+
 func handleOpenBB(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/openbb")
 	if path == "" {
@@ -140,6 +198,9 @@ func handleOpenBB(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/status" || path == "/status/":
 		handleOpenBBStatus(w, r)
+		return
+	case path == "/providers" || path == "/providers/":
+		handleOpenBBProviders(w, r)
 		return
 	case path == "/manage" || path == "/manage/":
 		handleBridgeManage(w, r, "openbb")
@@ -152,6 +213,17 @@ func handleOpenBB(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func handleOpenBBProviders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"providers": openbbProviderCatalog(),
+		"outlets":   openbbRSSOutlets(),
+	})
+}
+
 func handleOpenBBStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -161,7 +233,9 @@ func handleOpenBBStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"enabled":   appSettings.get().OpenBBEnabled,
 		"apiURL":    base,
-		"newsRss":   newsEndpointURL("/openbb/rss/news/world", "limit=20"),
+		"newsRss":   newsEndpointURL("/openbb/rss/news/world", "provider=fmp&limit=20"),
+		"providers": openbbProviderCatalog(),
+		"outlets":   openbbRSSOutlets(),
 		"reachable": false,
 		"managed":   openbbManageStatus(),
 	}
@@ -211,16 +285,43 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
-	// /rss/news/world → /api/v1/news/world
+	// /rss/news/world → /api/v1/news/world ; /rss/news/rss → /api/v1/news/rss
 	apiPath := path
 	if !strings.HasPrefix(apiPath, "/api/") {
 		apiPath = "/api/v1" + path
 	}
 	q := r.URL.Query()
 	q.Del("apiKey") // helper auth only; do not forward upstream
-	// Company news works without paid keys via yfinance; world is FMP-only in this install.
-	if strings.HasPrefix(apiPath, "/api/v1/news/company") && strings.TrimSpace(q.Get("provider")) == "" {
+	provider := normalizeOpenBBProvider(q.Get("provider"))
+	// OpenBB News RSS uses outlet/source, not data-provider.
+	if strings.HasPrefix(apiPath, "/api/v1/news/rss") {
+		q.Del("provider")
+		if strings.TrimSpace(q.Get("outlet")) == "" && strings.TrimSpace(q.Get("source")) == "" {
+			q.Set("outlet", "benzinga")
+		}
+		if strings.TrimSpace(q.Get("fetch_body")) == "" {
+			q.Set("fetch_body", "false")
+		}
+	} else if provider != "" && provider != "rss" {
+		q.Set("provider", provider)
+	} else if provider == "rss" {
+		// Mis-routed: treat as news/rss with outlet.
+		apiPath = "/api/v1/news/rss"
+		q.Del("provider")
+		if strings.TrimSpace(q.Get("outlet")) == "" {
+			q.Set("outlet", "benzinga")
+		}
+		if strings.TrimSpace(q.Get("fetch_body")) == "" {
+			q.Set("fetch_body", "false")
+		}
+	} else if strings.HasPrefix(apiPath, "/api/v1/news/company") {
 		q.Set("provider", "yfinance")
+	} else if strings.HasPrefix(apiPath, "/api/v1/news/world") {
+		q.Set("provider", "fmp")
+	}
+	if strings.HasPrefix(apiPath, "/api/v1/news/company") && strings.TrimSpace(q.Get("symbol")) == "" {
+		http.Error(w, "missing query param: symbol", http.StatusBadRequest)
+		return
 	}
 	base := openbbUpstreamBase()
 	target := base + apiPath

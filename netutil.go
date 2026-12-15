@@ -175,6 +175,10 @@ func withServiceGate(next http.HandlerFunc) http.HandlerFunc {
 			path == "/openbb/manage" || path == "/openbb/manage/":
 			next(w, r)
 			return
+		case path == "/openbb/providers" || path == "/openbb/providers/":
+			// Catalog is always readable so UIs can list providers before enabling.
+			next(w, r)
+			return
 		case path == "/openbb" || strings.HasPrefix(path, "/openbb/"):
 			enabled, name = s.OpenBBEnabled, "openbb"
 		case path == "/rsshub/status" || path == "/rsshub/status/" ||
