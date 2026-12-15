@@ -7,12 +7,111 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const defaultOpenBBAPIURL = "http://127.0.0.1:6900"
+
+func openbbUserSettingsPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".openbb_platform", "user_settings.json")
+}
+
+func readOpenBBUserSettings() (map[string]any, error) {
+	path := openbbUserSettingsPath()
+	if path == "" {
+		return nil, fmt.Errorf("home directory unavailable")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]any{
+				"credentials": map[string]any{},
+				"preferences": map[string]any{},
+				"defaults":    map[string]any{"commands": map[string]any{}},
+			}, nil
+		}
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("invalid OpenBB user_settings.json: %w", err)
+	}
+	if out == nil {
+		out = map[string]any{}
+	}
+	return out, nil
+}
+
+func writeOpenBBUserSettings(s map[string]any) error {
+	path := openbbUserSettingsPath()
+	if path == "" {
+		return fmt.Errorf("home directory unavailable")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(s, "", "    ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	return os.WriteFile(path, raw, 0o600)
+}
+
+func openbbCredentialsMap(s map[string]any) map[string]any {
+	creds, _ := s["credentials"].(map[string]any)
+	if creds == nil {
+		creds = map[string]any{}
+		s["credentials"] = creds
+	}
+	return creds
+}
+
+func openbbFMPKeyStatus() (configured bool, masked string) {
+	s, err := readOpenBBUserSettings()
+	if err != nil {
+		return false, ""
+	}
+	creds := openbbCredentialsMap(s)
+	raw, _ := creds["fmp_api_key"].(string)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false, ""
+	}
+	if len(raw) <= 4 {
+		return true, "****"
+	}
+	return true, "****" + raw[len(raw)-4:]
+}
+
+func setOpenBBFMPKey(key string) error {
+	s, err := readOpenBBUserSettings()
+	if err != nil {
+		return err
+	}
+	creds := openbbCredentialsMap(s)
+	key = strings.TrimSpace(key)
+	if key == "" {
+		delete(creds, "fmp_api_key")
+	} else {
+		creds["fmp_api_key"] = key
+	}
+	if _, ok := s["preferences"]; !ok {
+		s["preferences"] = map[string]any{}
+	}
+	if _, ok := s["defaults"]; !ok {
+		s["defaults"] = map[string]any{"commands": map[string]any{}}
+	}
+	return writeOpenBBUserSettings(s)
+}
 
 func normalizeOpenBBAPIURL(raw string) string {
 	raw = strings.TrimSpace(raw)

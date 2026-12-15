@@ -252,14 +252,49 @@ func openbbStop() error {
 	return appOpenBBProc.stop()
 }
 
+// openbbForceStop stops the managed process and any leftover openbb-api from this venv.
+func openbbForceStop() error {
+	_ = openbbStop()
+	if runtime.GOOS != "windows" {
+		if bin := openbbAPIBin(); bin != "" {
+			_ = exec.Command("pkill", "-f", bin).Run()
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+	return nil
+}
+
+func openbbRestart() error {
+	_ = openbbForceStop()
+	if !openbbInstalled() {
+		return fmt.Errorf("OpenBB not installed; key saved, run Install/Start later")
+	}
+	return openbbStart()
+}
+
+func openbbSetFMPKeyAndRestart(key string) error {
+	if err := setOpenBBFMPKey(key); err != nil {
+		return err
+	}
+	appLogs.Emit("info", "openbb", "FMP API key saved to "+openbbUserSettingsPath())
+	if err := openbbRestart(); err != nil {
+		return fmt.Errorf("key saved, restart failed: %w", err)
+	}
+	return nil
+}
+
 func openbbManageStatus() map[string]any {
+	fmpOK, fmpMasked := openbbFMPKeyStatus()
 	return map[string]any{
-		"installed": openbbInstalled(),
-		"running":   appOpenBBProc.running(),
-		"autostart": appSettings.get().OpenBBAutostart,
-		"venv":      openbbVenvDir(),
-		"bin":       openbbAPIBin(),
-		"busy":      bridgeBusyWho() == "openbb",
+		"installed":      openbbInstalled(),
+		"running":        appOpenBBProc.running(),
+		"autostart":      appSettings.get().OpenBBAutostart,
+		"venv":           openbbVenvDir(),
+		"bin":            openbbAPIBin(),
+		"busy":           bridgeBusyWho() == "openbb",
+		"fmpConfigured":  fmpOK,
+		"fmpApiKeyMasked": fmpMasked,
+		"userSettings":   openbbUserSettingsPath(),
 	}
 }
 
@@ -437,7 +472,8 @@ func handleBridgeManage(w http.ResponseWriter, r *http.Request, kind string) {
 		return
 	case http.MethodPost:
 		var body struct {
-			Action string `json:"action"`
+			Action    string `json:"action"`
+			FmpApiKey string `json:"fmpApiKey"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		action := strings.ToLower(strings.TrimSpace(body.Action))
@@ -463,6 +499,8 @@ func handleBridgeManage(w http.ResponseWriter, r *http.Request, kind string) {
 				runErr = openbbStart()
 			case "stop":
 				runErr = openbbStop()
+			case "set_fmp_key":
+				runErr = openbbSetFMPKeyAndRestart(body.FmpApiKey)
 			default:
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown action"})
 				return

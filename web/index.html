@@ -1240,12 +1240,28 @@
         <label for="openbbApiUrl">OpenBB API address</label>
         <input type="text" id="openbbApiUrl" placeholder="http://127.0.0.1:6900" spellcheck="false" />
       </div>
-      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). news_tools proxies it with CORS and can convert news routes to RSS. World news needs an FMP API key in <code>~/.openbb_platform/user_settings.json</code>; company news defaults to yfinance (no key).</p>
+      <p class="hint">Local OpenBB Platform REST API (default <code>http://127.0.0.1:6900</code>). news_tools proxies it with CORS and can convert news routes to RSS. World news needs an FMP API key; company news defaults to yfinance (no key).</p>
       <div class="actions" style="margin-top:0.75rem">
         <button type="button" id="openbbProbeBtn">Probe OpenBB</button>
         <button type="button" class="secondary" id="openbbSaveBtn">Save</button>
       </div>
       <pre class="log" id="openbbOut" style="min-height:3.5rem;margin-top:0.75rem"></pre>
+
+      <h3 style="margin:1.1rem 0 0.5rem;font-size:0.95rem">FMP API key (world news)</h3>
+      <p class="hint">OpenBB world news uses Financial Modeling Prep only. Get a free key:</p>
+      <ol class="hint" style="padding-left:1.2rem;margin:0.35rem 0 0.65rem;line-height:1.7">
+        <li>Open <a href="https://site.financialmodelingprep.com/register" target="_blank" rel="noopener">FMP register</a> and create an account.</li>
+        <li>Confirm email, then open the dashboard API key page (or <a href="https://site.financialmodelingprep.com/developer/docs/dashboard" target="_blank" rel="noopener">dashboard</a>).</li>
+        <li>Copy the API key into the field below and click <strong>Confirm</strong>. It is written to <code>~/.openbb_platform/user_settings.json</code> and OpenBB is restarted.</li>
+      </ol>
+      <p class="hint" id="openbbFmpStatus" style="margin:0 0 0.5rem">FMP key: not configured</p>
+      <div class="field">
+        <label for="openbbFmpApiKey">fmp_api_key</label>
+        <input type="password" id="openbbFmpApiKey" placeholder="paste FMP API key" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="actions" style="margin-top:0.65rem">
+        <button type="button" id="openbbFmpSaveBtn">Confirm</button>
+      </div>
     </details>
 
     <details class="fold" open>
@@ -2601,6 +2617,18 @@
         if (j.error) parts.push(j.error);
         hint.textContent = ids.label + ": " + parts.join(" · ");
       }
+      if (kind === "openbb") {
+        const st = $("openbbFmpStatus");
+        if (st) {
+          st.textContent = j.fmpConfigured
+            ? "FMP key: configured (" + (j.fmpApiKeyMasked || "****") + ")"
+            : "FMP key: not configured";
+        }
+        const inp = $("openbbFmpApiKey");
+        if (inp && j.fmpConfigured) {
+          inp.placeholder = "saved " + (j.fmpApiKeyMasked || "****") + " — paste new key to replace";
+        }
+      }
       const out = $(ids.out);
       if (out && j && typeof j === "object") out.textContent = JSON.stringify(j, null, 2);
     }
@@ -2668,6 +2696,39 @@
     $("openbbUninstallBtn")?.addEventListener("click", () => runBridgeManage("openbb", "uninstall"));
     $("openbbStartBtn")?.addEventListener("click", () => runBridgeManage("openbb", "start"));
     $("openbbStopBtn")?.addEventListener("click", () => runBridgeManage("openbb", "stop"));
+    $("openbbFmpSaveBtn")?.addEventListener("click", async () => {
+      const out = $("openbbManageOut") || $("openbbOut");
+      const inp = $("openbbFmpApiKey");
+      const btn = $("openbbFmpSaveBtn");
+      const key = (inp && inp.value || "").trim();
+      if (!key && !confirm("Clear saved FMP API key and restart OpenBB?")) return;
+      if (btn) btn.disabled = true;
+      try {
+        if (out) out.textContent = (key ? "saving" : "clearing") + " FMP key + restarting OpenBB…";
+        log((key ? "Saving" : "Clearing") + " FMP API key and restarting OpenBB…");
+        const r = await fetch(withApiKey("/openbb/manage"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "set_fmp_key", fmpApiKey: key }),
+        });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || r.status);
+        if (inp) {
+          inp.value = "";
+          inp.placeholder = j.fmpConfigured
+            ? "saved " + (j.fmpApiKeyMasked || "****") + " — paste new key to replace"
+            : "paste FMP API key";
+        }
+        applyBridgeManageStatus("openbb", j);
+        log(key ? "FMP key saved; OpenBB restarted" : "FMP key cleared; OpenBB restarted");
+      } catch (e) {
+        if (out) out.textContent = String(e && e.message || e);
+        log("FMP key save failed: " + (e && e.message || e));
+        refreshBridgeManage("openbb").catch(() => {});
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
     $("rsshubEnabled")?.addEventListener("change", saveSettings);
     $("rsshubApiUrl")?.addEventListener("change", saveSettings);
     $("rsshubAutostart")?.addEventListener("change", saveSettings);

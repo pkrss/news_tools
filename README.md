@@ -102,7 +102,7 @@ python3 -m venv ~/.local/share/pkrss-helper/openbb
 
 News Manage → **open_bb** points at this helper’s `/openbb` routes (RSS + JSON proxy).
 
-World news (`/openbb/rss/news/world`) uses FMP and needs `fmp_api_key` in `~/.openbb_platform/user_settings.json`. Company news (`/openbb/rss/news/company?symbol=AAPL`) defaults to yfinance (no key).
+World news (`/openbb/rss/news/world`) uses FMP. In Extensions → OpenBB, paste `fmp_api_key` (from [FMP register](https://site.financialmodelingprep.com/register)) and Confirm — writes `~/.openbb_platform/user_settings.json` and restarts OpenBB. Company news (`/openbb/rss/news/company?symbol=AAPL`) defaults to yfinance (no key).
 
 ### RSSHub
 
@@ -143,7 +143,7 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/translate/engines` | GET | Argos status + install hints + available packs |
 | `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |
 | `/openbb/status` | GET | OpenBB bridge status (`openbbEnabled`, `openbbApiUrl`, `managed`) |
-| `/openbb/manage` | GET/POST | Managed install/start/stop/uninstall (`{action}`) |
+| `/openbb/manage` | GET/POST | Managed install/start/stop/uninstall; `set_fmp_key` + `{fmpApiKey}` |
 | `/openbb/rss/news/world` | GET | Proxy OpenBB world news → RSS |
 | `/openbb/rss/news/company` | GET | Proxy OpenBB company news → RSS (`symbol=`) |
 | `/openbb/api/v1/…` | GET/POST | JSON reverse proxy to configured OpenBB API |
