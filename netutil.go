@@ -3,6 +3,7 @@ package main
 import (
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,193 @@ func clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+func requestIP(r *http.Request) net.IP {
+	ip := net.ParseIP(clientIP(r))
+	if ip == nil {
+		return nil
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4
+	}
+	return ip
+}
+
+// normalizeIPList keeps unique IPv4, IPv6, and CIDR entries. Invalid lines are dropped.
+func normalizeIPList(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	seen := make(map[string]struct{}, len(list))
+	for _, raw := range list {
+		e := strings.TrimSpace(raw)
+		if e == "" || strings.HasPrefix(e, "#") {
+			continue
+		}
+		canon, ok := canonicalIPEntry(e)
+		if !ok {
+			continue
+		}
+		if _, dup := seen[canon]; dup {
+			continue
+		}
+		seen[canon] = struct{}{}
+		out = append(out, canon)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// invalidIPEntries returns trimmed lines that are not an IP or CIDR.
+func invalidIPEntries(lists ...[]string) []string {
+	var bad []string
+	for _, list := range lists {
+		for _, raw := range list {
+			e := strings.TrimSpace(raw)
+			if e == "" || strings.HasPrefix(e, "#") {
+				continue
+			}
+			if _, ok := canonicalIPEntry(e); !ok {
+				bad = append(bad, e)
+			}
+		}
+	}
+	return bad
+}
+
+func canonicalIPEntry(s string) (string, bool) {
+	s = unwrapIPBrackets(strings.TrimSpace(s))
+	if s == "" {
+		return "", false
+	}
+	if strings.Contains(s, "/") {
+		_, n, err := net.ParseCIDR(s)
+		if err != nil || n == nil {
+			return "", false
+		}
+		return canonicalCIDR(n), true
+	}
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return "", false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String(), true
+	}
+	return ip.String(), true
+}
+
+func unwrapIPBrackets(s string) string {
+	if !strings.HasPrefix(s, "[") {
+		return s
+	}
+	end := strings.IndexByte(s, ']')
+	if end < 0 {
+		return s
+	}
+	return s[1:end] + s[end+1:]
+}
+
+// canonicalCIDR stores IPv4-mapped networks as IPv4 CIDR when the prefix stays inside ::ffff:0:0/96.
+func canonicalCIDR(n *net.IPNet) string {
+	ones, bits := n.Mask.Size()
+	if bits == 128 && ones >= 96 {
+		if v4 := n.IP.To4(); v4 != nil {
+			mask := net.CIDRMask(ones-96, 32)
+			return (&net.IPNet{IP: v4.Mask(mask), Mask: mask}).String()
+		}
+	}
+	return n.String()
+}
+
+func ipMatchesList(ip net.IP, list []string) bool {
+	if ip == nil || len(list) == 0 {
+		return false
+	}
+	for _, entry := range list {
+		if ipMatchesEntry(ip, entry) {
+			return true
+		}
+	}
+	return false
+}
+
+func ipMatchesEntry(ip net.IP, entry string) bool {
+	if strings.Contains(entry, "/") {
+		_, n, err := net.ParseCIDR(entry)
+		if err != nil || n == nil {
+			return false
+		}
+		return cidrContains(n, ip)
+	}
+	other := net.ParseIP(entry)
+	return other != nil && other.Equal(ip)
+}
+
+func cidrContains(n *net.IPNet, ip net.IP) bool {
+	if n == nil || ip == nil {
+		return false
+	}
+	if n.Contains(ip) {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return n.Contains(v4) || n.Contains(v4.To16())
+	}
+	return false
+}
+
+// ipAllowed reports whether ip may connect. With both modes off, every address is allowed.
+func (s Settings) ipAllowed(ip net.IP) bool {
+	if s.IPWhitelistEnabled {
+		return ipMatchesList(ip, s.IPWhitelist)
+	}
+	if s.IPBlacklistEnabled {
+		return ip != nil && !ipMatchesList(ip, s.IPBlacklist)
+	}
+	return true
+}
+
+func (s Settings) ipFilterSummary() string {
+	switch {
+	case s.IPWhitelistEnabled:
+		return "ip=whitelist:" + strconv.Itoa(len(s.IPWhitelist))
+	case s.IPBlacklistEnabled:
+		return "ip=blacklist:" + strconv.Itoa(len(s.IPBlacklist))
+	default:
+		return "ip=off"
+	}
+}
+
+// withIPAccess rejects the control panel and every API when the client IP is filtered.
+func withIPAccess(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s := appSettings.get()
+		if !s.IPBlacklistEnabled && !s.IPWhitelistEnabled {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ip := requestIP(r)
+		if s.ipAllowed(ip) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		shown := clientIP(r)
+		mode := "blacklist"
+		if s.IPWhitelistEnabled {
+			mode = "whitelist"
+		}
+		appLogs.Emit("warn", "settings", "ip "+mode+" blocked "+shown+" "+r.Method+" "+r.URL.Path)
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":   "ip_filtered",
+			"message": "client IP blocked by " + mode,
+			"ip":      shown,
+		})
+	})
 }
 
 func (rl *rateLimiter) allow(r *http.Request) bool {

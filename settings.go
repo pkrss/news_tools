@@ -24,6 +24,10 @@ type Settings struct {
 	APIKey                      string          `json:"apiKey"`
 	AdminUser                   string          `json:"adminUser"`
 	AdminPassword               string          `json:"adminPassword"`
+	IPBlacklistEnabled          bool            `json:"ipBlacklistEnabled"`
+	IPWhitelistEnabled          bool            `json:"ipWhitelistEnabled"`
+	IPBlacklist                 []string        `json:"ipBlacklist"`
+	IPWhitelist                 []string        `json:"ipWhitelist"`
 	CorsEnabled                 bool            `json:"corsEnabled"`
 	TranslateEnabled            bool            `json:"translateEnabled"`
 	TTSEnabled                  bool            `json:"ttsEnabled"`
@@ -110,6 +114,10 @@ func defaultSettings() Settings {
 		APIKey:                      randomAPIKey(),
 		AdminUser:                   "",
 		AdminPassword:               "",
+		IPBlacklistEnabled:          false,
+		IPWhitelistEnabled:          false,
+		IPBlacklist:                 nil,
+		IPWhitelist:                 nil,
 		CorsEnabled:                 true,
 		TranslateEnabled:            true,
 		TTSEnabled:                  true,
@@ -201,6 +209,11 @@ func normalizeSettings(s Settings) Settings {
 	out.AdminUser = strings.TrimSpace(out.AdminUser)
 	out.AdminPassword = strings.TrimSpace(out.AdminPassword)
 	// Blacklist and whitelist are mutually exclusive; whitelist wins if both set.
+	if out.IPBlacklistEnabled && out.IPWhitelistEnabled {
+		out.IPBlacklistEnabled = false
+	}
+	out.IPBlacklist = normalizeIPList(out.IPBlacklist)
+	out.IPWhitelist = normalizeIPList(out.IPWhitelist)
 	if out.CorsBlacklistEnabled && out.CorsWhitelistEnabled {
 		out.CorsBlacklistEnabled = false
 	}
@@ -672,6 +685,7 @@ func (s Settings) summary() string {
 		"apiPrefix=" + s.APIPrefix,
 		"apiKey=" + strconv.FormatBool(s.APIKey != ""),
 		"adminAuth=" + strconv.FormatBool(s.adminAuthEnabled()),
+		s.ipFilterSummary(),
 		"corsEnabled=" + strconv.FormatBool(s.CorsEnabled),
 		"translateEnabled=" + strconv.FormatBool(s.TranslateEnabled),
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),

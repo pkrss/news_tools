@@ -71,6 +71,25 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid json body", http.StatusBadRequest)
 			return
 		}
+		if bad := invalidIPEntries(s.IPBlacklist, s.IPWhitelist); len(bad) > 0 {
+			if len(bad) > 8 {
+				bad = append(bad[:8], "…")
+			}
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "invalid_ip",
+				"message": "invalid IP or CIDR: " + strings.Join(bad, ", "),
+			})
+			return
+		}
+		if next := normalizeSettings(s); !next.ipAllowed(requestIP(r)) {
+			ip := clientIP(r)
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "ip_filter_lockout",
+				"message": "refusing to save: this rule would block your current IP " + ip,
+				"ip":      ip,
+			})
+			return
+		}
 		prev := appSettings.get()
 		saved := appSettings.set(s)
 		appLogs.Emit("info", "settings", saved.summary())
@@ -433,7 +452,7 @@ func main() {
 			openBrowser("http://127.0.0.1:18080/")
 		}()
 	}
-	srv := &http.Server{Addr: addr, Handler: stripAPIPrefix(mux)}
+	srv := &http.Server{Addr: addr, Handler: withIPAccess(stripAPIPrefix(mux))}
 	go func() {
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)

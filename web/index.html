@@ -984,6 +984,35 @@
         <input type="password" id="adminPassword" placeholder="(empty = no auth)" spellcheck="false" autocomplete="new-password" />
       </div>
       </form>
+      <p class="hint">Client IP filter for this panel and every API. Off by default. One IPv4, IPv6, or CIDR per line. Blacklist and whitelist cannot both be on. A save that would block this browser is rejected.</p>
+      <div class="row">
+        <div>
+          <label for="ipBlacklistEnabled">IP blacklist</label>
+          <span class="desc">Block listed addresses. Every other client is allowed.</span>
+        </div>
+        <label class="switch" title="Toggle IP blacklist">
+          <input type="checkbox" id="ipBlacklistEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field" style="margin-top:0.85rem">
+        <label for="ipBlacklist">Blocked addresses</label>
+        <textarea id="ipBlacklist" class="host-list" placeholder="192.168.1.10&#10;10.0.0.0/8&#10;2001:db8::/32" spellcheck="false" disabled></textarea>
+      </div>
+      <div class="row" style="margin-top:1rem">
+        <div>
+          <label for="ipWhitelistEnabled">IP whitelist</label>
+          <span class="desc">Allow only listed addresses. Every other client is blocked.</span>
+        </div>
+        <label class="switch" title="Toggle IP whitelist">
+          <input type="checkbox" id="ipWhitelistEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field" style="margin-top:0.85rem">
+        <label for="ipWhitelist">Allowed addresses</label>
+        <textarea id="ipWhitelist" class="host-list" placeholder="127.0.0.1&#10;::1&#10;192.168.1.0/24" spellcheck="false" disabled></textarea>
+      </div>
       <div class="actions">
         <button type="button" id="saveBasicBtn">Save</button>
       </div>
@@ -2040,6 +2069,10 @@
       if (typeof s.apiKey === "string") $("apiKey").value = s.apiKey;
       if (typeof s.adminUser === "string") $("adminUser").value = s.adminUser;
       if (typeof s.adminPassword === "string") $("adminPassword").value = s.adminPassword;
+      if (typeof s.ipBlacklistEnabled === "boolean") $("ipBlacklistEnabled").checked = s.ipBlacklistEnabled;
+      if (typeof s.ipWhitelistEnabled === "boolean") $("ipWhitelistEnabled").checked = s.ipWhitelistEnabled;
+      if (Array.isArray(s.ipBlacklist)) $("ipBlacklist").value = formatHostList(s.ipBlacklist);
+      if (Array.isArray(s.ipWhitelist)) $("ipWhitelist").value = formatHostList(s.ipWhitelist);
       if (typeof s.corsEnabled === "boolean") $("corsEnabled").checked = s.corsEnabled;
       if (typeof s.translateEnabled === "boolean") $("translateEnabled").checked = s.translateEnabled;
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
@@ -2098,6 +2131,7 @@
       if (typeof s.notifyShowTranslation === "boolean") $("notifyShowTranslation").checked = s.notifyShowTranslation;
       adminAuthWasOn = !!(s.adminUser || s.adminPassword);
       syncCorsFilterFields();
+      syncIPAccessFields();
       syncNetworkFields();
       syncAutoFetchFields();
       refreshTempBlockLists();
@@ -2197,6 +2231,10 @@
         apiKey: ($("apiKey").value || "").trim(),
         adminUser: ($("adminUser").value || "").trim(),
         adminPassword: ($("adminPassword").value || "").trim(),
+        ipBlacklistEnabled: !!$("ipBlacklistEnabled").checked,
+        ipWhitelistEnabled: !!$("ipWhitelistEnabled").checked,
+        ipBlacklist: parseHostList($("ipBlacklist").value),
+        ipWhitelist: parseHostList($("ipWhitelist").value),
         corsEnabled: !!$("corsEnabled").checked,
         translateEnabled: !!$("translateEnabled").checked,
         ttsEnabled: !!$("ttsEnabled").checked,
@@ -2318,6 +2356,13 @@
       await loadAutoFetchFeeds();
     }
 
+    function syncIPAccessFields() {
+      const blackOn = !!$("ipBlacklistEnabled").checked;
+      const whiteOn = !!$("ipWhitelistEnabled").checked;
+      $("ipBlacklist").disabled = !blackOn;
+      $("ipWhitelist").disabled = !whiteOn;
+    }
+
     function syncNetworkFields() {
       const rateOn = !!$("rateLimitEnabled").checked;
       $("rateLimitPerMinute").disabled = !rateOn;
@@ -2343,6 +2388,15 @@
         location.reload();
         return;
       }
+      if (!r.ok) {
+        let msg = "save failed (" + r.status + ")";
+        try {
+          const j = await r.json();
+          if (j && j.message) msg = j.message;
+        } catch (_) { /* ignore */ }
+        await loadSettings().catch(() => {});
+        throw new Error(msg);
+      }
       const s = await r.json();
       const authOn = !!(s.adminUser || s.adminPassword);
       const needRelogin = authOn && !adminAuthWasOn;
@@ -2353,7 +2407,10 @@
       const bServer = s.corsBlockServerErrorEnabled ? `serverErr(${(s.corsBlockServerErrorList || []).length}@${s.corsBlockServerErrorHours}h)` : "off";
       const bHuman = s.corsBlockHumanFailEnabled ? `humanFail(${(s.corsBlockHumanFailList || []).length}@${s.corsBlockHumanFailHours}h)` : "off";
       const af = s.autoFetchEnabled ? `on(batch=${s.autoFetchBatchLimit}/${s.autoFetchBatchIntervalSec}s · every=${s.autoFetchIntervalMin}m · hist=${s.autoFetchHistoryLimit})` : "off";
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled}/rsshub:${!!s.rsshubEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · autoFetch=${af} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      const ipMode = s.ipWhitelistEnabled
+        ? `whitelist(${(s.ipWhitelist || []).length})`
+        : (s.ipBlacklistEnabled ? `blacklist(${(s.ipBlacklist || []).length})` : "off");
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · ip=${ipMode} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled}/rsshub:${!!s.rsshubEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · autoFetch=${af} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -2895,6 +2952,14 @@
 
     $("saveBasicBtn").addEventListener("click", () => {
       saveSettings().catch((e) => log("Save failed: " + e.message));
+    });
+    $("ipBlacklistEnabled").addEventListener("change", () => {
+      if ($("ipBlacklistEnabled").checked) $("ipWhitelistEnabled").checked = false;
+      syncIPAccessFields();
+    });
+    $("ipWhitelistEnabled").addEventListener("change", () => {
+      if ($("ipWhitelistEnabled").checked) $("ipBlacklistEnabled").checked = false;
+      syncIPAccessFields();
     });
     if ($("apiBase")) {
       $("apiBase").addEventListener("input", () => { refreshNewsURLs(); });
