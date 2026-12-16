@@ -949,7 +949,7 @@
         <label for="apiBase">API base URL</label>
         <input type="text" id="apiBase" spellcheck="false" autocomplete="off" />
       </div>
-      <p class="hint">Base used in CORS / Translate / TTS API URLs. Defaults to the current page URL (no query), ending with <code>/</code>.</p>
+      <p class="hint">Base used in CORS / Translate / TTS API URLs. Defaults to this page URL (no query), ending with <code>/</code>. <code>file://</code> or an empty URL uses <code>http://127.0.0.1:18080/</code>.</p>
       <div class="field">
         <label for="apiPrefix">API prefix</label>
         <input type="text" id="apiPrefix" value="rss_api" placeholder="rss_api" spellcheck="false" />
@@ -1792,7 +1792,13 @@
     }
 
     function defaultApiBase() {
-      let u = String(location.href || "").split("?")[0];
+      const fallback = "http://127.0.0.1:18080/";
+      let href = "";
+      try { href = String(location.href || "").trim(); } catch (_) { href = ""; }
+      const proto = String((location && location.protocol) || "").toLowerCase();
+      if (!href || proto === "file:" || (proto !== "http:" && proto !== "https:")) return fallback;
+      let u = href.split("#")[0].split("?")[0];
+      if (!u) return fallback;
       if (!u.endsWith("/")) u += "/";
       return u;
     }
@@ -3915,6 +3921,7 @@
       });
     }
 
+    initApiBase();
     loadSettings()
       .then(() => pollStatus())
       .then(() => initApiBase())
@@ -3929,7 +3936,10 @@
           refreshBridgeManage("rsshub").catch(() => {}),
         ]);
       })
-      .catch((e) => log("Init failed: " + e.message));
+      .catch((e) => {
+        initApiBase();
+        log("Init failed: " + e.message);
+      });
     setInterval(refreshHealth, 30000);
     setInterval(pollStatus, 30000);
   </script>
