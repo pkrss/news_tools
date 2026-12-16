@@ -24,6 +24,7 @@
     }
 
     * { box-sizing: border-box; }
+    form { margin: 0; }
     html, body { margin: 0; min-height: 100%; }
     body {
       font-family: "DM Sans", sans-serif;
@@ -965,6 +966,7 @@
     <details class="fold" open>
       <summary>Security</summary>
       <p class="hint">HTTP Basic Auth for this control panel and settings APIs (<code>/api/settings</code>, <code>/api/status</code>, logs). Leave both empty to disable. Header: <code>Authorization: Basic …</code>.</p>
+      <form autocomplete="off" onsubmit="return false">
       <div class="field">
         <label for="adminUser">Username</label>
         <input type="text" id="adminUser" placeholder="(empty = no auth)" spellcheck="false" autocomplete="username" />
@@ -973,6 +975,7 @@
         <label for="adminPassword">Password</label>
         <input type="password" id="adminPassword" placeholder="(empty = no auth)" spellcheck="false" autocomplete="new-password" />
       </div>
+      </form>
       <div class="actions">
         <button type="button" id="saveBasicBtn">Save</button>
       </div>
@@ -1312,10 +1315,12 @@
         <li>Copy the API key into the field below and click <strong>Confirm</strong>. It is written to <code>~/.openbb_platform/user_settings.json</code> and OpenBB is restarted.</li>
       </ol>
       <p class="hint" id="openbbFmpStatus" style="margin:0 0 0.5rem">FMP key: not configured</p>
+      <form autocomplete="off" onsubmit="return false">
       <div class="field">
         <label for="openbbFmpApiKey">fmp_api_key</label>
-        <input type="password" id="openbbFmpApiKey" placeholder="paste FMP API key" autocomplete="off" spellcheck="false" />
+        <input type="password" id="openbbFmpApiKey" placeholder="paste FMP API key" autocomplete="new-password" spellcheck="false" />
       </div>
+      </form>
       <div class="actions" style="margin-top:0.65rem">
         <button type="button" id="openbbFmpSaveBtn">Confirm</button>
       </div>
@@ -1777,7 +1782,7 @@
     async function refreshHealth() {
       const wasOnline = serverOnline;
       try {
-        const r = await fetch("/health");
+        const r = await fetch(appPath("/health"));
         if (!r.ok) throw new Error("health");
         serverOnline = true;
         $("healthDot").className = "dot ok";
@@ -1917,7 +1922,20 @@
       refreshNewsURLs();
     }
 
+    // Page may be mounted under a prefix (e.g. /news_tools/). Root-absolute
+    // fetches would hit the site root and 404.
+    function appPath(path) {
+      const p = String(path || "");
+      if (!p.startsWith("/")) return p;
+      let dir = "/";
+      try { dir = location.pathname || "/"; } catch (_) {}
+      if (!dir.endsWith("/")) dir = dir.replace(/[^/]*$/, "");
+      if (dir !== "/" && (p === dir.slice(0, -1) || p.startsWith(dir))) return p;
+      return (dir === "/" ? "" : dir.slice(0, -1)) + p;
+    }
+
     function withApiKey(path) {
+      path = appPath(path);
       const key = ($("apiKey") && $("apiKey").value || "").trim();
       if (!key) return path;
       return path + (path.includes("?") ? "&" : "?") + "apiKey=" + encodeURIComponent(key);
@@ -2264,14 +2282,14 @@
     }
 
     async function loadAutoFetchFeeds() {
-      const r = await fetch("/api/autofetch/feeds");
+      const r = await fetch(appPath("/api/autofetch/feeds"));
       if (!r.ok) return;
       const j = await r.json();
       renderAutoFetchFeeds(j.feeds || []);
     }
 
     async function deleteAutoFetchFeed(url) {
-      const r = await fetch("/api/autofetch/feeds?url=" + encodeURIComponent(url), { method: "DELETE" });
+      const r = await fetch(appPath("/api/autofetch/feeds?url=" + encodeURIComponent(url)), { method: "DELETE" });
       if (!r.ok) throw new Error("delete failed");
       await loadAutoFetchFeeds();
     }
@@ -2284,14 +2302,14 @@
     }
 
     async function loadSettings() {
-      const r = await fetch("/api/settings");
+      const r = await fetch(appPath("/api/settings"));
       const s = await r.json();
       applySettingsToForm(s);
     }
 
     async function saveSettings() {
       const body = collectSettings();
-      const r = await fetch("/api/settings", {
+      const r = await fetch(appPath("/api/settings"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -2321,7 +2339,7 @@
     let lastChallengeActive = false;
     async function pollStatus() {
       try {
-        const r = await fetch("/api/status");
+        const r = await fetch(appPath("/api/status"));
         const j = await r.json();
         if (j.capabilities) applyCapabilities(j.capabilities);
         if (j.autostart) applyBootAutostart(j.autostart);
@@ -3190,7 +3208,7 @@
       if (!file) return;
       try {
         const text = await file.text();
-        const r = await fetch("/api/autofetch/opml", { method: "POST", headers: { "Content-Type": "text/xml" }, body: text });
+        const r = await fetch(appPath("/api/autofetch/opml"), { method: "POST", headers: { "Content-Type": "text/xml" }, body: text });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || r.status);
         renderAutoFetchFeeds(j.feeds || []);
@@ -3202,7 +3220,7 @@
     });
     $("autoFetchExportOpml")?.addEventListener("click", async () => {
       try {
-        const r = await fetch("/api/autofetch/opml");
+        const r = await fetch(appPath("/api/autofetch/opml"));
         if (!r.ok) throw new Error(String(r.status));
         const blob = await r.blob();
         const a = document.createElement("a");
@@ -3226,7 +3244,7 @@
     $("btnLyricsPreview").addEventListener("click", async () => {
       try {
         await saveSettings();
-        const r = await fetch("/lyrics/preview", { method: "POST" });
+        const r = await fetch(appPath("/lyrics/preview"), { method: "POST" });
         if (!r.ok) {
           const j = await r.json().catch(() => ({}));
           log("Lyrics preview failed: " + (j.message || j.error || r.status));
@@ -3239,7 +3257,7 @@
     });
     $("btnLyricsHide").addEventListener("click", async () => {
       try {
-        await fetch("/lyrics", {
+        await fetch(appPath("/lyrics"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "hide" }),
@@ -3557,8 +3575,9 @@
       if (logsWs && (logsWs.readyState === WebSocket.OPEN || logsWs.readyState === WebSocket.CONNECTING)) return;
       clearTimeout(wsReconnectTimer);
       wsReconnectTimer = null;
-      const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      const ws = new WebSocket(proto + "//" + location.host + "/api/logs/ws");
+      const wsURL = new URL(appPath("/api/logs/ws"), location.href);
+      wsURL.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(wsURL.href);
       logsWs = ws;
       setWsStatus(false, "Connecting…");
       ws.onopen = () => setWsStatus(true, "Live · connected");

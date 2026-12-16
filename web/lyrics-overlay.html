@@ -123,9 +123,19 @@
       lineTrEl.textContent = st.lineTr || "";
     }
 
+    function appPath(path) {
+      const p = String(path || "");
+      if (!p.startsWith("/")) return p;
+      let dir = location.pathname || "/";
+      if (!dir.endsWith("/")) dir = dir.replace(/[^/]*$/, "");
+      if (dir !== "/" && (p === dir.slice(0, -1) || p.startsWith(dir))) return p;
+      return (dir === "/" ? "" : dir.slice(0, -1)) + p;
+    }
+
     function connect() {
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(proto + "://" + location.host + "/lyrics/ws");
+      const wsURL = new URL(appPath("/lyrics/ws"), location.href);
+      wsURL.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(wsURL.href);
       ws.onmessage = (ev) => {
         try { applyState(JSON.parse(ev.data)); } catch (_) {}
       };
@@ -133,7 +143,7 @@
       ws.onerror = () => { try { ws.close(); } catch (_) {} };
     }
 
-    fetch("/lyrics").then((r) => r.json()).then(applyState).catch(() => {});
+    fetch(appPath("/lyrics")).then((r) => r.json()).then(applyState).catch(() => {});
     connect();
   </script>
 </body>
