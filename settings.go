@@ -69,7 +69,42 @@ type Settings struct {
 	NotifyShowTranslation       bool            `json:"notifyShowTranslation"`
 }
 
+// humanChallengeOK is true when headed Chrome + a display can run CF verify.
+func humanChallengeOK() bool {
+	return probeSystemCapabilities().HumanChallenge.Supported
+}
+
+// clampSettingsForHost turns off GUI-only options on headless/CLI hosts.
+func clampSettingsForHost(s *Settings) bool {
+	if humanChallengeOK() {
+		return false
+	}
+	dirty := false
+	if s.HumanInteract {
+		s.HumanInteract = false
+		dirty = true
+	}
+	if s.ChromeFetchAfterChallenge {
+		s.ChromeFetchAfterChallenge = false
+		dirty = true
+	}
+	if s.ChallengeFrontDisplay {
+		s.ChallengeFrontDisplay = false
+		dirty = true
+	}
+	if s.CorsBlockHumanFailEnabled {
+		s.CorsBlockHumanFailEnabled = false
+		dirty = true
+	}
+	if s.NotifyEnabled {
+		s.NotifyEnabled = false
+		dirty = true
+	}
+	return dirty
+}
+
 func defaultSettings() Settings {
+	humanOK := humanChallengeOK()
 	return Settings{
 		APIPrefix:                   "rss_api",
 		APIKey:                      randomAPIKey(),
@@ -89,8 +124,8 @@ func defaultSettings() Settings {
 		RSSHubAutoUpdate:            false,
 		RSSHubAutoUpdateDays:        1,
 		RSSHubLastUpdateAt:          0,
-		HumanInteract:               true,
-		ChromeFetchAfterChallenge:   true,
+		HumanInteract:               humanOK,
+		ChromeFetchAfterChallenge:   humanOK,
 		ChallengeFrontDisplay:       false,
 		ChallengeCloseDelaySec:      3,
 		CorsBlacklistEnabled:        false,
@@ -100,7 +135,7 @@ func defaultSettings() Settings {
 		CorsBlockServerErrorEnabled: true,
 		CorsBlockServerErrorHours:   72,
 		CorsBlockServerErrorList:    nil,
-		CorsBlockHumanFailEnabled:   true,
+		CorsBlockHumanFailEnabled:   humanOK,
 		CorsBlockHumanFailHours:     72,
 		CorsBlockHumanFailList:      nil,
 		AutoFetchEnabled:            false,
@@ -421,11 +456,11 @@ func newSettingsStore() *settingsStore {
 			dirty = true
 		}
 		if _, has := raw["corsBlockHumanFailEnabled"]; !has {
-			s.CorsBlockHumanFailEnabled = true
+			s.CorsBlockHumanFailEnabled = humanChallengeOK()
 			dirty = true
 		}
 		if _, has := raw["chromeFetchAfterChallenge"]; !has {
-			s.ChromeFetchAfterChallenge = true
+			s.ChromeFetchAfterChallenge = humanChallengeOK()
 			dirty = true
 		}
 		if _, has := raw["challengeCloseDelaySec"]; !has {
@@ -513,11 +548,15 @@ func newSettingsStore() *settingsStore {
 			dirty = true
 		}
 		s = normalizeSettings(s)
+		if clampSettingsForHost(&s) {
+			dirty = true
+		}
 		if dirty {
 			saveSettingsToDisk(s)
 		}
 	} else {
 		s = normalizeSettings(s)
+		_ = clampSettingsForHost(&s)
 		saveSettingsToDisk(s)
 	}
 	return &settingsStore{s: s}

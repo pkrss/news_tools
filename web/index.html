@@ -1063,7 +1063,7 @@
         <label>Blocked hosts (server error)</label>
         <div class="temp-block-list" id="corsBlockServerErrorList"></div>
       </div>
-      <div class="row" style="margin-top:1rem">
+      <div class="row" style="margin-top:1rem" data-cap="humanChallenge">
         <label for="corsBlockHumanFailEnabled">Block on human verification fail</label>
         <div class="row-end">
           <label class="hours-inline" for="corsBlockHumanFailHours" title="Block duration in hours">
@@ -1076,7 +1076,7 @@
           </label>
         </div>
       </div>
-      <div class="field" style="margin-top:0.55rem;margin-bottom:0">
+      <div class="field" style="margin-top:0.55rem;margin-bottom:0" data-cap="humanChallenge">
         <label>Blocked hosts (human fail)</label>
         <div class="temp-block-list" id="corsBlockHumanFailList"></div>
       </div>
@@ -2116,7 +2116,7 @@
       setCapControls("lyricsOverlay", lyrics.supported !== false);
 
       if (human.supported === false) {
-        ["humanInteract", "chromeFetchAfterChallenge", "challengeFrontDisplay"].forEach((id) => {
+        ["humanInteract", "chromeFetchAfterChallenge", "challengeFrontDisplay", "corsBlockHumanFailEnabled"].forEach((id) => {
           if ($(id)) $(id).checked = false;
         });
       }
@@ -2193,7 +2193,7 @@
         corsBlockServerErrorEnabled: !!$("corsBlockServerErrorEnabled").checked,
         corsBlockServerErrorHours: Number.isFinite(hServer) && hServer > 0 ? hServer : 72,
         corsBlockServerErrorList: corsBlockServerErrorList.slice(),
-        corsBlockHumanFailEnabled: !!$("corsBlockHumanFailEnabled").checked,
+        corsBlockHumanFailEnabled: humanOK && !!$("corsBlockHumanFailEnabled").checked,
         corsBlockHumanFailHours: Number.isFinite(hHuman) && hHuman > 0 ? hHuman : 72,
         corsBlockHumanFailList: corsBlockHumanFailList.slice(),
         autoFetchEnabled: !!$("autoFetchEnabled").checked,
@@ -2222,7 +2222,8 @@
       const blockServerOn = !!$("corsBlockServerErrorEnabled").checked;
       $("corsBlockServerErrorHours").disabled = !blockServerOn;
       const blockHumanOn = !!$("corsBlockHumanFailEnabled").checked;
-      $("corsBlockHumanFailHours").disabled = !blockHumanOn;
+      const humanCapOK = capFeature(lastCapabilities, "humanChallenge").supported !== false;
+      $("corsBlockHumanFailHours").disabled = !blockHumanOn || !humanCapOK;
       syncAutoFetchFields();
     }
 
