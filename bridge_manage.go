@@ -288,17 +288,19 @@ func openbbSetFMPKeyAndRestart(key string) error {
 }
 
 func openbbManageStatus() map[string]any {
+	s := appSettings.get()
 	fmpOK, fmpMasked := openbbFMPKeyStatus()
 	return map[string]any{
-		"installed":      openbbInstalled(),
-		"running":        appOpenBBProc.running(),
-		"autostart":      appSettings.get().OpenBBAutostart,
-		"venv":           openbbVenvDir(),
-		"bin":            openbbAPIBin(),
-		"busy":           bridgeBusyWho() == "openbb",
-		"fmpConfigured":  fmpOK,
+		"installed":       openbbInstalled(),
+		"running":         appOpenBBProc.running(),
+		"autostart":       s.OpenBBAutostart,
+		"autostop":        s.OpenBBAutostop,
+		"venv":            openbbVenvDir(),
+		"bin":             openbbAPIBin(),
+		"busy":            bridgeBusyWho() == "openbb",
+		"fmpConfigured":   fmpOK,
 		"fmpApiKeyMasked": fmpMasked,
-		"userSettings":   openbbUserSettingsPath(),
+		"userSettings":    openbbUserSettingsPath(),
 	}
 }
 
@@ -449,11 +451,13 @@ func rsshubStop() error {
 }
 
 func rsshubManageStatus() map[string]any {
+	s := appSettings.get()
 	exists, running, err := rsshubContainerState()
 	out := map[string]any{
 		"installed": exists,
 		"running":   running,
-		"autostart": appSettings.get().RSSHubAutostart,
+		"autostart": s.RSSHubAutostart,
+		"autostop":  s.RSSHubAutostop,
 		"container": rsshubContainer,
 		"image":     rsshubImage,
 		"docker":    dockerBin() != "",
@@ -561,6 +565,22 @@ func startBridgeAutostart() {
 		appLogs.Emit("info", "rsshub", "Autostart enabled")
 		if err := rsshubStart(); err != nil {
 			appLogs.Emit("warn", "rsshub", "autostart failed: "+err.Error())
+		}
+	}
+}
+
+func stopBridgeAutostop() {
+	s := appSettings.get()
+	if s.OpenBBAutostart && s.OpenBBAutostop {
+		appLogs.Emit("info", "openbb", "Autostop enabled")
+		if err := openbbForceStop(); err != nil {
+			appLogs.Emit("warn", "openbb", "autostop failed: "+err.Error())
+		}
+	}
+	if s.RSSHubAutostart && s.RSSHubAutostop {
+		appLogs.Emit("info", "rsshub", "Autostop enabled")
+		if err := rsshubStop(); err != nil {
+			appLogs.Emit("warn", "rsshub", "autostop failed: "+err.Error())
 		}
 	}
 }

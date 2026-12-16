@@ -12,9 +12,11 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -430,7 +432,18 @@ func main() {
 			openBrowser("http://127.0.0.1:18080/")
 		}()
 	}
-	if err := http.ListenAndServe(addr, stripAPIPrefix(mux)); err != nil {
+	srv := &http.Server{Addr: addr, Handler: stripAPIPrefix(mux)}
+	go func() {
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		sig := <-sigCh
+		log.Printf("shutting down (%v)", sig)
+		stopBridgeAutostop()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	}()
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 }

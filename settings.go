@@ -30,9 +30,11 @@ type Settings struct {
 	OpenBBEnabled               bool            `json:"openbbEnabled"`
 	OpenBBAPIURL                string          `json:"openbbApiUrl"`
 	OpenBBAutostart             bool            `json:"openbbAutostart"`
+	OpenBBAutostop              bool            `json:"openbbAutostop"`
 	RSSHubEnabled               bool            `json:"rsshubEnabled"`
 	RSSHubAPIURL                string          `json:"rsshubApiUrl"`
 	RSSHubAutostart             bool            `json:"rsshubAutostart"`
+	RSSHubAutostop              bool            `json:"rsshubAutostop"`
 	HumanInteract               bool            `json:"humanInteract"`
 	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
 	ChallengeFrontDisplay       bool            `json:"challengeFrontDisplay"`
@@ -76,9 +78,11 @@ func defaultSettings() Settings {
 		OpenBBEnabled:               false,
 		OpenBBAPIURL:                defaultOpenBBAPIURL,
 		OpenBBAutostart:             false,
+		OpenBBAutostop:              false,
 		RSSHubEnabled:               false,
 		RSSHubAPIURL:                defaultRSSHubAPIURL,
 		RSSHubAutostart:             false,
+		RSSHubAutostop:              false,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
 		ChallengeFrontDisplay:       false,
@@ -215,6 +219,12 @@ func normalizeSettings(s Settings) Settings {
 	}
 	out.OpenBBAPIURL = normalizeOpenBBAPIURL(out.OpenBBAPIURL)
 	out.RSSHubAPIURL = normalizeRSSHubAPIURL(out.RSSHubAPIURL)
+	if !out.OpenBBAutostart {
+		out.OpenBBAutostop = false
+	}
+	if !out.RSSHubAutostart {
+		out.RSSHubAutostop = false
+	}
 	return out
 }
 
@@ -467,8 +477,16 @@ func newSettingsStore() *settingsStore {
 			s.OpenBBAutostart = false
 			dirty = true
 		}
+		if _, has := raw["openbbAutostop"]; !has {
+			s.OpenBBAutostop = false
+			dirty = true
+		}
 		if _, has := raw["rsshubAutostart"]; !has {
 			s.RSSHubAutostart = false
+			dirty = true
+		}
+		if _, has := raw["rsshubAutostop"]; !has {
+			s.RSSHubAutostop = false
 			dirty = true
 		}
 		s = normalizeSettings(s)
@@ -586,9 +604,11 @@ func (s Settings) summary() string {
 		"openbbEnabled=" + strconv.FormatBool(s.OpenBBEnabled),
 		"openbbApiUrl=" + s.OpenBBAPIURL,
 		"openbbAutostart=" + strconv.FormatBool(s.OpenBBAutostart),
+		"openbbAutostop=" + strconv.FormatBool(s.OpenBBAutostop),
 		"rsshubEnabled=" + strconv.FormatBool(s.RSSHubEnabled),
 		"rsshubApiUrl=" + s.RSSHubAPIURL,
 		"rsshubAutostart=" + strconv.FormatBool(s.RSSHubAutostart),
+		"rsshubAutostop=" + strconv.FormatBool(s.RSSHubAutostop),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
 		"challengeFrontDisplay=" + strconv.FormatBool(s.ChallengeFrontDisplay),

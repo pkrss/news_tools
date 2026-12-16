@@ -96,7 +96,7 @@ Optional bridges under the **Extensions** tab (OpenBB + RSSHub).
 
 Bridge to a local [OpenBB](https://docs.openbb.co/odp/python/quickstart/rest_api) Platform API. Enable it and set the API address (default `http://127.0.0.1:6900`).
 
-Extensions → OpenBB → **Install / Start / Stop / Uninstall** (and optional **Start with program**) manage a helper venv at `~/.local/share/pkrss-helper/openbb` using the same packages as:
+Extensions → OpenBB → **Install / Start / Stop / Uninstall** (and optional **Start with program** / **Stop with program**) manage a helper venv at `~/.local/share/pkrss-helper/openbb` using the same packages as:
 
 ```bash
 python3 -m venv ~/.local/share/pkrss-helper/openbb
@@ -110,7 +110,7 @@ News Manage → **open_bb** baseURL: `/openbb/{apiKey}/` (empty key → `_`). Ap
 
 Bridge to a local [RSSHub](https://docs.rsshub.app/) instance. Enable it and set the address (default `http://127.0.0.1:1200`).
 
-Extensions → RSSHub → **Install / Start / Stop / Uninstall** (and optional **Start with program**) manage a Docker container named `rsshub` (image `diygod/rsshub`), same as:
+Extensions → RSSHub → **Install / Start / Stop / Uninstall** (and optional **Start with program** / **Stop with program**) manage a Docker container named `rsshub` (image `diygod/rsshub`), same as:
 
 ```bash
 docker run -d --name rsshub -p 1200:1200 diygod/rsshub

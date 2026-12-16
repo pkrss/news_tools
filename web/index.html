@@ -1359,6 +1359,16 @@
           <span></span>
         </label>
       </div>
+      <div class="row" id="openbbAutostopRow" style="margin-top:0.65rem" hidden>
+        <div>
+          <label for="openbbAutostop">Stop with program</label>
+          <span class="desc">Stop managed OpenBB when this helper exits (default off).</span>
+        </div>
+        <label class="switch" title="Stop OpenBB with program">
+          <input type="checkbox" id="openbbAutostop" />
+          <span></span>
+        </label>
+      </div>
       <p class="hint" id="openbbManageHint" style="margin-top:0.65rem">Default install: platform API + news + FMP/yfinance/TMX/Tiingo/Nasdaq.</p>
       <pre class="log" id="openbbManageOut" style="min-height:2.5rem;margin-top:0.65rem"></pre>
     </details>
@@ -1422,6 +1432,16 @@
         </div>
         <label class="switch" title="Start RSSHub with program">
           <input type="checkbox" id="rsshubAutostart" />
+          <span></span>
+        </label>
+      </div>
+      <div class="row" id="rsshubAutostopRow" style="margin-top:0.65rem" hidden>
+        <div>
+          <label for="rsshubAutostop">Stop with program</label>
+          <span class="desc">Stop managed RSSHub when this helper exits (default off).</span>
+        </div>
+        <label class="switch" title="Stop RSSHub with program">
+          <input type="checkbox" id="rsshubAutostop" />
           <span></span>
         </label>
       </div>
@@ -1984,9 +2004,12 @@
       if (typeof s.openbbEnabled === "boolean") $("openbbEnabled").checked = s.openbbEnabled;
       if (typeof s.openbbApiUrl === "string" && $("openbbApiUrl")) $("openbbApiUrl").value = s.openbbApiUrl;
       if (typeof s.openbbAutostart === "boolean" && $("openbbAutostart")) $("openbbAutostart").checked = s.openbbAutostart;
+      if (typeof s.openbbAutostop === "boolean" && $("openbbAutostop")) $("openbbAutostop").checked = s.openbbAutostop;
       if (typeof s.rsshubEnabled === "boolean" && $("rsshubEnabled")) $("rsshubEnabled").checked = s.rsshubEnabled;
       if (typeof s.rsshubApiUrl === "string" && $("rsshubApiUrl")) $("rsshubApiUrl").value = s.rsshubApiUrl;
       if (typeof s.rsshubAutostart === "boolean" && $("rsshubAutostart")) $("rsshubAutostart").checked = s.rsshubAutostart;
+      if (typeof s.rsshubAutostop === "boolean" && $("rsshubAutostop")) $("rsshubAutostop").checked = s.rsshubAutostop;
+      syncBridgeAutostopRows();
       refreshBridgeManage("openbb").catch(() => {});
       refreshBridgeManage("rsshub").catch(() => {});
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
@@ -2133,9 +2156,11 @@
         openbbEnabled: !!$("openbbEnabled").checked,
         openbbApiUrl: ($("openbbApiUrl") && $("openbbApiUrl").value || "").trim(),
         openbbAutostart: !!($("openbbAutostart") && $("openbbAutostart").checked),
+        openbbAutostop: !!($("openbbAutostart") && $("openbbAutostart").checked && $("openbbAutostop") && $("openbbAutostop").checked),
         rsshubEnabled: !!($("rsshubEnabled") && $("rsshubEnabled").checked),
         rsshubApiUrl: ($("rsshubApiUrl") && $("rsshubApiUrl").value || "").trim(),
         rsshubAutostart: !!($("rsshubAutostart") && $("rsshubAutostart").checked),
+        rsshubAutostop: !!($("rsshubAutostart") && $("rsshubAutostart").checked && $("rsshubAutostop") && $("rsshubAutostop").checked),
         humanInteract: humanOK && !!$("humanInteract").checked,
         chromeFetchAfterChallenge: humanOK && !!$("chromeFetchAfterChallenge").checked,
         challengeFrontDisplay: humanOK && !!$("challengeFrontDisplay").checked,
@@ -2968,9 +2993,19 @@
       }
     }
 
+    function syncBridgeAutostopRows() {
+      const openbbOn = !!($("openbbAutostart") && $("openbbAutostart").checked);
+      const rsshubOn = !!($("rsshubAutostart") && $("rsshubAutostart").checked);
+      if ($("openbbAutostopRow")) $("openbbAutostopRow").hidden = !openbbOn;
+      if ($("rsshubAutostopRow")) $("rsshubAutostopRow").hidden = !rsshubOn;
+      if (!openbbOn && $("openbbAutostop")) $("openbbAutostop").checked = false;
+      if (!rsshubOn && $("rsshubAutostop")) $("rsshubAutostop").checked = false;
+    }
+
     $("openbbEnabled")?.addEventListener("change", saveSettings);
     $("openbbApiUrl")?.addEventListener("change", saveSettings);
-    $("openbbAutostart")?.addEventListener("change", saveSettings);
+    $("openbbAutostart")?.addEventListener("change", () => { syncBridgeAutostopRows(); saveSettings(); });
+    $("openbbAutostop")?.addEventListener("change", saveSettings);
     $("openbbSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
     $("openbbProvider")?.addEventListener("change", () => syncOpenbbProviderFields());
     $("openbbRoute")?.addEventListener("change", () => syncOpenbbProviderFields());
@@ -3033,7 +3068,8 @@
     });
     $("rsshubEnabled")?.addEventListener("change", saveSettings);
     $("rsshubApiUrl")?.addEventListener("change", saveSettings);
-    $("rsshubAutostart")?.addEventListener("change", saveSettings);
+    $("rsshubAutostart")?.addEventListener("change", () => { syncBridgeAutostopRows(); saveSettings(); });
+    $("rsshubAutostop")?.addEventListener("change", saveSettings);
     $("rsshubSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
     $("copyRsshubSampleUrl")?.addEventListener("click", () => {
       const el = $("newsRsshubSampleUrl");
