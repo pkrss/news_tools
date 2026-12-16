@@ -632,6 +632,14 @@
     .cap-hint[hidden] { display: none !important; }
     .row.is-cap-disabled { opacity: 0.55; }
     .row.is-cap-disabled .switch { pointer-events: none; }
+    #autoFetchRest.is-disabled {
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    #autoFetchRest.is-disabled input:disabled,
+    #autoFetchRest.is-disabled button:disabled {
+      opacity: 1;
+    }
     #packChangeHint:empty,
     #piperPackHint:empty,
     #kokoroPackHint:empty { display: none; }
@@ -1098,28 +1106,29 @@
           <span></span>
         </label>
       </div>
+      <div id="autoFetchRest" class="is-disabled">
       <div class="row" style="margin-bottom:0.85rem">
         <div>
           <label for="autoFetchRecordAPI">Record API requests</label>
           <span class="desc">Default on. Add feeds that clients fetch successfully via <code>/rss</code>.</span>
         </div>
         <label class="switch" title="Record successful API feed URLs">
-          <input type="checkbox" id="autoFetchRecordAPI" checked />
+          <input type="checkbox" id="autoFetchRecordAPI" checked disabled />
           <span></span>
         </label>
       </div>
       <div class="grid2">
         <div class="field">
           <label for="autoFetchBatchLimit">Batch limit</label>
-          <input type="number" id="autoFetchBatchLimit" min="1" max="200" step="1" value="10" />
+          <input type="number" id="autoFetchBatchLimit" min="1" max="200" step="1" value="10" disabled />
         </div>
         <div class="field">
           <label for="autoFetchBatchIntervalSec">Batch interval (sec)</label>
-          <input type="number" id="autoFetchBatchIntervalSec" min="1" max="3600" step="1" value="10" />
+          <input type="number" id="autoFetchBatchIntervalSec" min="1" max="3600" step="1" value="10" disabled />
         </div>
         <div class="field">
           <label for="autoFetchIntervalMin">Fetch interval (min / feed)</label>
-          <input type="number" id="autoFetchIntervalMin" min="1" max="1440" step="1" value="5" />
+          <input type="number" id="autoFetchIntervalMin" min="1" max="1440" step="1" value="5" disabled />
         </div>
         <div class="field">
           <label for="autoFetchFaultTolerance">Fault tolerance</label>
@@ -1127,17 +1136,18 @@
         </div>
         <div class="field">
           <label for="autoFetchHistoryLimit">Feed history limit</label>
-          <input type="number" id="autoFetchHistoryLimit" min="1" max="5000" step="1" value="100" />
+          <input type="number" id="autoFetchHistoryLimit" min="1" max="5000" step="1" value="100" disabled />
         </div>
       </div>
       <div class="actions" style="margin-bottom:0.85rem">
-        <button type="button" class="secondary" id="autoFetchImportOpml">Import OPML</button>
-        <button type="button" class="secondary" id="autoFetchExportOpml">Export OPML</button>
+        <button type="button" class="secondary" id="autoFetchImportOpml" disabled>Import OPML</button>
+        <button type="button" class="secondary" id="autoFetchExportOpml" disabled>Export OPML</button>
         <input type="file" id="autoFetchOpmlFile" accept=".opml,.xml,text/xml,application/xml" hidden />
       </div>
       <div class="field" style="margin-bottom:0">
         <label>Feeds</label>
         <div class="temp-block-list" id="autoFetchFeedList"></div>
+      </div>
       </div>
     </details>
 
@@ -2252,8 +2262,20 @@
     }
 
     function syncAutoFetchFields() {
-      const blackOn = !!$("corsBlacklistEnabled").checked;
-      if ($("autoFetchFaultTolerance")) $("autoFetchFaultTolerance").disabled = !blackOn;
+      const on = !!$("autoFetchEnabled")?.checked;
+      const blackOn = !!$("corsBlacklistEnabled")?.checked;
+      const rest = $("autoFetchRest");
+      if (rest) rest.classList.toggle("is-disabled", !on);
+      const setDis = (id, dis) => { const el = $(id); if (el) el.disabled = dis; };
+      setDis("autoFetchRecordAPI", !on);
+      setDis("autoFetchBatchLimit", !on);
+      setDis("autoFetchBatchIntervalSec", !on);
+      setDis("autoFetchIntervalMin", !on);
+      setDis("autoFetchFaultTolerance", !on || !blackOn);
+      setDis("autoFetchHistoryLimit", !on);
+      setDis("autoFetchImportOpml", !on);
+      setDis("autoFetchExportOpml", !on);
+      document.querySelectorAll("#autoFetchFeedList button").forEach((b) => { b.disabled = !on; });
     }
 
     function renderAutoFetchFeeds(feeds) {
@@ -2276,7 +2298,9 @@
         if (typeof f.itemCount === "number") bits.push(f.itemCount + " items");
         if (f.failCount) bits.push("fail×" + f.failCount);
         row.querySelector(".meta").textContent = bits.join(" · ");
-        row.querySelector("button").setAttribute("data-feed-url", f.url);
+        const btn = row.querySelector("button");
+        btn.setAttribute("data-feed-url", f.url);
+        btn.disabled = !$("autoFetchEnabled")?.checked;
         el.appendChild(row);
       });
     }
@@ -3189,7 +3213,7 @@
       if (!btn) return;
       removeTempBlock(btn.getAttribute("data-kind"), btn.getAttribute("data-host"));
     });
-    $("autoFetchEnabled")?.addEventListener("change", saveSettings);
+    $("autoFetchEnabled")?.addEventListener("change", () => { syncAutoFetchFields(); saveSettings(); });
     $("autoFetchRecordAPI")?.addEventListener("change", saveSettings);
     $("autoFetchBatchLimit")?.addEventListener("change", saveSettings);
     $("autoFetchBatchIntervalSec")?.addEventListener("change", saveSettings);
