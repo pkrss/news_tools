@@ -687,10 +687,10 @@
     </header>
 
     <nav class="tabs" role="tablist">
-      <button type="button" role="tab" aria-selected="false" data-tab="basic">Basic</button>
+      <button type="button" class="active" role="tab" aria-selected="true" data-tab="basic">Basic</button>
       <button type="button" role="tab" aria-selected="false" data-tab="cors">CORS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="translate">Translate</button>
-      <button type="button" class="active" role="tab" aria-selected="true" data-tab="control">TTS</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="control">TTS</button>
       <button type="button" role="tab" aria-selected="false" data-tab="network">Network</button>
       <button type="button" role="tab" aria-selected="false" data-tab="extensions">Extensions</button>
       <button type="button" role="tab" aria-selected="false" data-tab="notify">Lyrics</button>
@@ -699,7 +699,7 @@
       <button type="button" role="tab" aria-selected="false" data-tab="about">About</button>
     </nav>
 
-    <div class="panel active" id="panel-control" role="tabpanel">
+    <div class="panel" id="panel-control" role="tabpanel">
     <details class="fold" open>
       <summary>TTS API</summary>
       <div class="row" style="margin-bottom:0.85rem">
@@ -929,7 +929,7 @@
     </details>
     </div>
 
-    <div class="panel" id="panel-basic" role="tabpanel">
+    <div class="panel active" id="panel-basic" role="tabpanel">
     <details class="fold" open>
       <summary>UI language</summary>
       <p class="hint">Interface language for this control panel. Default follows the system locale and uses the local translate API when the language is not English.</p>
@@ -946,20 +946,20 @@
       <summary>API access</summary>
       <p class="hint">Prefix and key used by news for CORS, Translate, and TTS. Empty prefix keeps root paths. Non-empty key requires <code>apiKey=</code> on those requests.</p>
       <div class="field">
-        <label for="apiHost">Listen IP</label>
-        <select id="apiHost"></select>
+        <label for="apiBase">API base URL</label>
+        <input type="text" id="apiBase" spellcheck="false" autocomplete="off" />
       </div>
-      <p class="hint">Host used in CORS / Translate / TTS API URLs. <code>127.0.0.1</code> is localhost only.</p>
+      <p class="hint">Base used in CORS / Translate / TTS API URLs. Defaults to the current page URL (no query), ending with <code>/</code>.</p>
       <div class="field">
         <label for="apiPrefix">API prefix</label>
-        <input type="text" id="apiPrefix" placeholder="rss_api" spellcheck="false" />
+        <input type="text" id="apiPrefix" value="rss_api" placeholder="rss_api" spellcheck="false" />
       </div>
-      <p class="hint">Default <code>rss_api</code> → <code>http://&lt;ip&gt;:18080/rss_api/…</code>. Leave empty for root paths.</p>
+      <p class="hint">Default <code>rss_api</code> → <code>…/rss_api/…</code>. Leave empty for root paths.</p>
       <div class="field">
         <label for="apiKey">API key</label>
         <input type="text" id="apiKey" placeholder="apiKey" spellcheck="false" autocomplete="off" />
       </div>
-      <p class="hint">Query param <code>apiKey</code>. Generated on first run; clear and save to disable auth.</p>
+      <p class="hint">Query param <code>apiKey</code>. Random value on first run; clear and save to disable auth.</p>
     </details>
 
     <details class="fold" open>
@@ -1634,7 +1634,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #kokoroDir, #piperRuntimeDir, #sherpaRuntimeDir, #argosVenv, #apiHost, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #piperPackHint, #kokoroPackHint, #ttsAdvancedBody, #engineList, #modelList, #kokoroModelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #kokoroDir, #piperRuntimeDir, #sherpaRuntimeDir, #argosVenv, #apiBase, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #piperPackHint, #kokoroPackHint, #ttsAdvancedBody, #engineList, #modelList, #kokoroModelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
       );
     }
 
@@ -1791,20 +1791,26 @@
       }
     }
 
-    const API_HOST_KEY = "pkrss_api_host";
+    function defaultApiBase() {
+      let u = String(location.href || "").split("?")[0];
+      if (!u.endsWith("/")) u += "/";
+      return u;
+    }
 
-    function selectedApiHost() {
-      const sel = $("apiHost");
-      const v = sel && sel.value ? String(sel.value).trim() : "";
-      return v || "127.0.0.1";
+    function selectedApiBase() {
+      const el = $("apiBase");
+      let v = el && el.value ? String(el.value).trim() : "";
+      if (!v) v = defaultApiBase();
+      if (!v.endsWith("/")) v += "/";
+      return v;
     }
 
     function refreshNewsURLs(s) {
       const prefix = String(s && s.apiPrefix != null ? s.apiPrefix : ($("apiPrefix").value || ""))
         .trim().replace(/^\/+|\/+$/g, "");
       const key = String(s && s.apiKey != null ? s.apiKey : ($("apiKey").value || "")).trim();
-      const host = selectedApiHost();
-      const base = "http://" + host + ":18080" + (prefix ? "/" + prefix : "");
+      const root = selectedApiBase().replace(/\/+$/, "");
+      const base = root + (prefix ? "/" + prefix : "");
       const ak = key ? "apiKey=" + encodeURIComponent(key) + "&" : "";
       if ($("newsTtsUrl")) $("newsTtsUrl").value = base + "/tts?" + ak + "text={text}&lang={lang}";
       if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + ak + "q={text}&tl={target}";
@@ -1822,8 +1828,8 @@
     function openbbApiBase(s) {
       const prefix = String(s && s.apiPrefix != null ? s.apiPrefix : ($("apiPrefix") && $("apiPrefix").value || ""))
         .trim().replace(/^\/+|\/+$/g, "");
-      const host = selectedApiHost();
-      return "http://" + host + ":18080" + (prefix ? "/" + prefix : "");
+      const root = selectedApiBase().replace(/\/+$/, "");
+      return root + (prefix ? "/" + prefix : "");
     }
 
     function refreshOpenbbSampleURL(s) {
@@ -1898,27 +1904,10 @@
       }
     }
 
-    async function loadLocalIPs() {
-      const sel = $("apiHost");
-      if (!sel) return;
-      let ips = ["127.0.0.1"];
-      try {
-        const r = await fetch("/api/local-ips");
-        if (r.ok) {
-          const j = await r.json();
-          if (Array.isArray(j.ips) && j.ips.length) ips = j.ips;
-        }
-      } catch { /* keep default */ }
-      const prev = localStorage.getItem(API_HOST_KEY) || sel.value || "127.0.0.1";
-      sel.innerHTML = "";
-      for (const ip of ips) {
-        const opt = document.createElement("option");
-        opt.value = ip;
-        opt.textContent = ip === "127.0.0.1" ? "127.0.0.1 (localhost only)" : ip;
-        sel.appendChild(opt);
-      }
-      sel.value = ips.includes(prev) ? prev : "127.0.0.1";
-      localStorage.setItem(API_HOST_KEY, sel.value);
+    function initApiBase() {
+      const el = $("apiBase");
+      if (!el) return;
+      if (!String(el.value || "").trim()) el.value = defaultApiBase();
       refreshNewsURLs();
     }
 
@@ -2858,9 +2847,11 @@
     $("saveBasicBtn").addEventListener("click", () => {
       saveSettings().catch((e) => log("Save failed: " + e.message));
     });
-    if ($("apiHost")) {
-      $("apiHost").addEventListener("change", () => {
-        localStorage.setItem(API_HOST_KEY, selectedApiHost());
+    if ($("apiBase")) {
+      $("apiBase").addEventListener("input", () => { refreshNewsURLs(); });
+      $("apiBase").addEventListener("change", () => {
+        const el = $("apiBase");
+        if (el) el.value = selectedApiBase();
         refreshNewsURLs();
       });
     }
@@ -3925,7 +3916,7 @@
 
     loadSettings()
       .then(() => pollStatus())
-      .then(() => loadLocalIPs())
+      .then(() => initApiBase())
       .then(() => applyUiLanguage())
       .then(() => loadOpenbbProviderCatalog())
       .then(() => {

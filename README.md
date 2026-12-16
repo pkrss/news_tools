@@ -127,7 +127,7 @@ News Manage → **rssHub** baseURL: `/rsshub/{apiKey}/` (empty key → `_`; appe
 | `/api/settings` | GET/POST | `{…, notifyEnabled, notifyLyrics, notifyShowTranslation, …}` |
 | `/api/status` | GET | Settings + challenge state + host capabilities + autostart status |
 | `/api/autostart` | GET/POST | Login auto-start: Linux systemd/`@reboot`, macOS LaunchAgent, Windows Startup; `{enabled}` |
-| `/api/local-ips` | GET | Local IPv4 addresses for API host picker |
+| `/api/local-ips` | GET | Local IPv4 addresses |
 | `/api/autofetch/feeds` | GET/DELETE | Auto-fetch feed list (`?url=` to delete) |
 | `/api/autofetch/opml` | GET/POST | Export / import OPML for auto-fetch feeds |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
