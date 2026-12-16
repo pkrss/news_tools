@@ -977,6 +977,23 @@
         <button type="button" id="saveBasicBtn">Save</button>
       </div>
     </details>
+
+    <details class="fold" open>
+      <summary>Startup</summary>
+      <p class="hint" id="bootAutostartHint">Start this helper when you log in. Linux: systemd user unit (crontab <code>@reboot</code> fallback). macOS: LaunchAgent. Windows: Startup folder shortcut. Requires a built binary (not <code>go run</code>).</p>
+      <div class="row" data-cap="bootAutostart">
+        <div>
+          <label for="bootAutostart">Start on login</label>
+          <span class="desc" id="bootAutostartDesc">Registers OS auto-start for the current executable.</span>
+        </div>
+        <label class="switch" title="Start helper on login">
+          <input type="checkbox" id="bootAutostart" />
+          <span></span>
+        </label>
+      </div>
+      <p class="hint" id="bootAutostartCapHint" hidden style="margin-top:0.65rem"></p>
+      <pre class="log" id="bootAutostartOut" style="min-height:1.5rem;margin-top:0.65rem"></pre>
+    </details>
     </div>
 
     <div class="panel" id="panel-cors" role="tabpanel">
@@ -2257,6 +2274,7 @@
         const r = await fetch("/api/status");
         const j = await r.json();
         if (j.capabilities) applyCapabilities(j.capabilities);
+        if (j.autostart) applyBootAutostart(j.autostart);
         const ch = j.challenge || {};
         const box = $("challengeBox");
         const humanOK = capFeature(lastCapabilities, "humanChallenge").supported !== false;
@@ -2792,6 +2810,66 @@
         refreshNewsURLs();
       });
     }
+
+    function applyBootAutostart(st) {
+      const box = $("bootAutostart");
+      const out = $("bootAutostartOut");
+      const desc = $("bootAutostartDesc");
+      if (!st || typeof st !== "object") return;
+      const supported = st.supported !== false;
+      setCapControls("bootAutostart", supported);
+      setCapHint("bootAutostartCapHint", st, "Login auto-start unavailable");
+      if (box) {
+        box.checked = !!st.enabled && supported;
+        box.disabled = !supported;
+      }
+      const parts = [];
+      if (st.method) parts.push("method=" + st.method);
+      if (st.path) parts.push("path=" + st.path);
+      if (st.executable) parts.push("exe=" + st.executable);
+      if (st.reason && supported) parts.push(st.reason);
+      if (desc) {
+        desc.textContent = supported
+          ? (st.enabled ? "Enabled" : "Disabled") + (st.method ? " via " + st.method : "") + "."
+          : (st.reason || "Not supported on this host.");
+      }
+      if (out) out.textContent = parts.join(" · ") || (supported ? "—" : (st.reason || "unsupported"));
+    }
+
+    async function refreshBootAutostart() {
+      const r = await fetch(withApiKey("/api/autostart"));
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      applyBootAutostart(j);
+      return j;
+    }
+
+    async function setBootAutostart(enabled) {
+      const out = $("bootAutostartOut");
+      if (out) out.textContent = enabled ? "Enabling…" : "Disabling…";
+      const r = await fetch(withApiKey("/api/autostart"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !!enabled }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        applyBootAutostart(j.status || j);
+        throw new Error(j.error || r.statusText);
+      }
+      applyBootAutostart(j);
+      log("Boot autostart " + (j.enabled ? "on" : "off") + (j.method ? " (" + j.method + ")" : ""));
+      return j;
+    }
+
+    $("bootAutostart")?.addEventListener("change", () => {
+      const box = $("bootAutostart");
+      const want = !!(box && box.checked);
+      setBootAutostart(want).catch((e) => {
+        if (box) box.checked = !want;
+        log("Boot autostart failed: " + e.message);
+      });
+    });
     $("corsEnabled").addEventListener("change", saveSettings);
     $("translateEnabled").addEventListener("change", saveSettings);
     $("ttsEnabled").addEventListener("change", saveSettings);

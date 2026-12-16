@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -89,6 +90,7 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 		"settings":     s,
 		"challenge":    ch,
 		"capabilities": probeSystemCapabilities(),
+		"autostart":    probeAutostart(),
 	})
 }
 
@@ -375,6 +377,7 @@ func main() {
 	mux.HandleFunc("/health", withCORS(handleHealth))
 	mux.HandleFunc("/api/settings", withCORS(withAdminAuth(handleSettings)))
 	mux.HandleFunc("/api/status", withCORS(withAdminAuth(handleStatus)))
+	mux.HandleFunc("/api/autostart", withCORS(withAdminAuth(handleAutostart)))
 	mux.HandleFunc("/api/local-ips", withCORS(withAdminAuth(handleLocalIPs)))
 	mux.HandleFunc("/api/autofetch/feeds", withCORS(withAdminAuth(handleAutoFetchFeeds)))
 	mux.HandleFunc("/api/autofetch/opml", withCORS(withAdminAuth(handleAutoFetchOPML)))
@@ -421,10 +424,12 @@ func main() {
 	go startBridgeAutostart()
 
 	log.Printf("pkrss-local-helper listening on http://%s", addr)
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		openBrowser("http://127.0.0.1:18080/")
-	}()
+	if !hasAutostartFlag(os.Args[1:]) {
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			openBrowser("http://127.0.0.1:18080/")
+		}()
+	}
 	if err := http.ListenAndServe(addr, stripAPIPrefix(mux)); err != nil {
 		log.Fatal(err)
 	}

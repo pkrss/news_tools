@@ -14,6 +14,8 @@ Listens on `0.0.0.0:18080` (all interfaces) so the web app can:
 
 Control UI: [http://127.0.0.1:18080/](http://127.0.0.1:18080/) (opens on start)
 
+**Basic → Startup** can register login auto-start (built binary required, not `go run`): Linux systemd user unit (crontab `@reboot` fallback), macOS LaunchAgent, Windows Startup folder. Autostart launches with `--autostart` (skips opening the browser).
+
 ## Install Go
 
 Needs Go 1.22+. Official guide: [https://go.dev/doc/install](https://go.dev/doc/install)
@@ -123,13 +125,14 @@ News Manage → **rssHub** baseURL: `/rsshub/{apiKey}/` (empty key → `_`; appe
 | `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Extensions + Lyrics + Logs) |
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{…, notifyEnabled, notifyLyrics, notifyShowTranslation, …}` |
-| `/api/status` | GET | Settings + challenge state + host capabilities (Chrome/display/python/docker; disables unsupported UI) |
+| `/api/status` | GET | Settings + challenge state + host capabilities + autostart status |
+| `/api/autostart` | GET/POST | Login auto-start: Linux systemd/`@reboot`, macOS LaunchAgent, Windows Startup; `{enabled}` |
 | `/api/local-ips` | GET | Local IPv4 addresses for API host picker |
 | `/api/autofetch/feeds` | GET/DELETE | Auto-fetch feed list (`?url=` to delete) |
 | `/api/autofetch/opml` | GET/POST | Export / import OPML for auto-fetch feeds |
 | `/api/logs/ws` | WS | Real-time logs (proxy, TTS, translate, system) |
 
-When **Basic → Security** has a non-empty username or password, the control panel and `/api/settings`, `/api/status`, `/api/local-ips`, `/api/logs/ws` require HTTP Basic Auth (`Authorization: Basic …`). News-facing APIs still use `apiKey` only.
+When **Basic → Security** has a non-empty username or password, the control panel and `/api/settings`, `/api/status`, `/api/autostart`, `/api/local-ips`, `/api/logs/ws` require HTTP Basic Auth (`Authorization: Basic …`). News-facing APIs still use `apiKey` only.
 | `/rss?url=` | GET | Fetch remote RSS/XML; may open Chrome for CF. With auto-fetch on and no pagination, serves latest 20 cached items when available |
 | `/tts` | GET/POST | `{text\|q, lang?, voice?, rate?}` → `audio/wav` |
 | `/tts/speak` | POST | Queue local system speak (`loop` optional) |
