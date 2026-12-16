@@ -618,6 +618,19 @@
       opacity: 0.55;
       pointer-events: none;
     }
+    .cap-hint {
+      margin: 0 0 0.85rem;
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, #c9a227 45%, var(--border));
+      background: color-mix(in srgb, #c9a227 12%, transparent);
+      color: var(--text);
+      font-size: 0.85rem;
+      line-height: 1.45;
+    }
+    .cap-hint[hidden] { display: none !important; }
+    .row.is-cap-disabled { opacity: 0.55; }
+    .row.is-cap-disabled .switch { pointer-events: none; }
     #packChangeHint:empty,
     #piperPackHint:empty,
     #kokoroPackHint:empty { display: none; }
@@ -1111,7 +1124,8 @@
     <details class="fold" open>
       <summary>Human interaction</summary>
       <p class="hint">When a proxied feed hits Cloudflare, open a real browser window so you can complete the check. After verify, the tab closes after a short delay (configurable). Profile cookies + feed cache (~30 min) allow silent reuse until clearance expires.</p>
-      <div class="row">
+      <p class="cap-hint" id="humanCapHint" hidden></p>
+      <div class="row" data-cap="humanChallenge">
         <div>
           <label for="humanInteract">Allow human verification</label>
           <span class="desc">Default on. Disable to fail fast on Cloudflare challenges.</span>
@@ -1121,7 +1135,7 @@
           <span></span>
         </label>
       </div>
-      <div class="row">
+      <div class="row" data-cap="humanChallenge">
         <div>
           <label for="chromeFetchAfterChallenge">Fetch feed in Chrome after verify</label>
           <span class="desc">Default on. Same-session Chrome fetch + persisted profile reuse. Off = Go HTTP retry with copied cookies.</span>
@@ -1131,7 +1145,7 @@
           <span></span>
         </label>
       </div>
-      <div class="row">
+      <div class="row" data-cap="humanChallenge">
         <div>
           <label for="challengeFrontDisplay">Show verification window in front</label>
           <span class="desc">Default off. Off = backend opens Chrome without stealing focus; hide the in-page banner. Switch to Chrome when ready to verify.</span>
@@ -1141,7 +1155,7 @@
           <span></span>
         </label>
       </div>
-      <div class="row">
+      <div class="row" data-cap="humanChallenge">
         <div>
           <label for="challengeCloseDelaySec">Close browser after verify</label>
           <span class="desc">Seconds to wait after success or fail before closing the Chrome tab (0 = immediate). Default 3.</span>
@@ -1404,7 +1418,8 @@
     <details class="fold" open>
       <summary>Desktop lyrics API</summary>
       <p class="hint">When enabled, news.pkrss.com can push karaoke lines here as a transparent desktop lyrics window. Requires Chrome/Chromium. Paste the URL into Tools → Speak → desktop lyrics.</p>
-      <div class="row">
+      <p class="cap-hint" id="lyricsCapHint" hidden></p>
+      <div class="row" data-cap="lyricsOverlay">
         <div>
           <label for="notifyEnabled">Enable lyrics API</label>
           <span class="desc">Accept <code>POST …/lyrics</code> from the news page and open the lyrics overlay.</span>
@@ -1418,7 +1433,7 @@
         <input type="text" id="newsLyricsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/lyrics" />
         <button type="button" class="secondary" id="copyNewsLyricsUrl">Copy</button>
       </div>
-      <div class="row">
+      <div class="row" data-cap="lyricsOverlay">
         <div>
           <label for="notifyLyrics">Show lyrics window</label>
           <span class="desc">Frameless lyrics overlay (Chrome app window).</span>
@@ -1428,7 +1443,7 @@
           <span></span>
         </label>
       </div>
-      <div class="row">
+      <div class="row" data-cap="lyricsOverlay">
         <div>
           <label for="notifyAlwaysOnTop">Always on top</label>
           <span class="desc">Pin lyrics above other windows (Linux: X11 ABOVE; title bar kept for drag).</span>
@@ -1438,7 +1453,7 @@
           <span></span>
         </label>
       </div>
-      <div class="row">
+      <div class="row" data-cap="lyricsOverlay">
         <div>
           <label for="notifyShowTranslation">Show translation</label>
           <span class="desc">Second line for bilingual learning when the news page has a translation.</span>
@@ -1448,7 +1463,7 @@
           <span></span>
         </label>
       </div>
-      <div class="btn-row" style="margin-top:1rem">
+      <div class="btn-row" style="margin-top:1rem" data-cap="lyricsOverlay">
         <button type="button" class="secondary" id="btnLyricsPreview">Preview lyrics</button>
         <button type="button" class="secondary" id="btnLyricsHide">Hide lyrics</button>
       </div>
@@ -2001,6 +2016,82 @@
       refreshTempBlockLists();
       refreshNewsURLs(s);
       loadAutoFetchFeeds().catch(() => {});
+      if (lastCapabilities) applyCapabilities(lastCapabilities);
+    }
+
+    let lastCapabilities = null;
+
+    function capFeature(caps, key) {
+      const f = caps && caps[key];
+      if (!f || typeof f !== "object") return { supported: true };
+      return f;
+    }
+
+    function setCapHint(id, feat, label) {
+      const el = $(id);
+      if (!el) return;
+      if (feat.supported !== false) {
+        el.hidden = true;
+        el.textContent = "";
+        return;
+      }
+      el.hidden = false;
+      el.textContent = (label || "Disabled") + " on this host. " + (feat.reason || "Missing dependencies.");
+    }
+
+    function setCapControls(capKey, supported) {
+      document.querySelectorAll(`[data-cap="${capKey}"]`).forEach((row) => {
+        row.classList.toggle("is-cap-disabled", !supported);
+        row.querySelectorAll("input, button, select, textarea").forEach((el) => {
+          el.disabled = !supported;
+        });
+      });
+    }
+
+    function applyCapabilities(caps) {
+      if (!caps || typeof caps !== "object") return;
+      lastCapabilities = caps;
+      const human = capFeature(caps, "humanChallenge");
+      const lyrics = capFeature(caps, "lyricsOverlay");
+      const argos = capFeature(caps, "argosInstall");
+      const openbb = capFeature(caps, "openbbInstall");
+      const rsshub = capFeature(caps, "rsshubManaged");
+
+      setCapHint("humanCapHint", human, "Human verification unavailable");
+      setCapHint("lyricsCapHint", lyrics, "Desktop lyrics unavailable");
+      setCapControls("humanChallenge", human.supported !== false);
+      setCapControls("lyricsOverlay", lyrics.supported !== false);
+
+      if (human.supported === false) {
+        ["humanInteract", "chromeFetchAfterChallenge", "challengeFrontDisplay"].forEach((id) => {
+          if ($(id)) $(id).checked = false;
+        });
+      }
+      if (lyrics.supported === false) {
+        ["notifyEnabled", "notifyLyrics", "notifyAlwaysOnTop", "notifyShowTranslation"].forEach((id) => {
+          if ($(id)) $(id).checked = false;
+        });
+      }
+
+      const argosBtn = $("installArgosBtn");
+      if (argosBtn && argos.supported === false && argosBtn.dataset.mode !== "delete") {
+        argosBtn.disabled = true;
+        argosBtn.title = argos.reason || "python3 required";
+      }
+      const openbbInstall = $("openbbInstallBtn");
+      if (openbbInstall && openbb.supported === false) {
+        openbbInstall.disabled = true;
+        openbbInstall.title = openbb.reason || "python3 required";
+      }
+      if (rsshub.supported === false) {
+        ["rsshubInstallBtn", "rsshubStartBtn"].forEach((id) => {
+          const el = $(id);
+          if (el) {
+            el.disabled = true;
+            el.title = rsshub.reason || "docker required";
+          }
+        });
+      }
     }
 
     function collectSettings() {
@@ -2012,6 +2103,8 @@
       const fetchInterval = parseInt($("autoFetchIntervalMin").value, 10);
       const faultTol = parseInt($("autoFetchFaultTolerance").value, 10);
       const histLimit = parseInt($("autoFetchHistoryLimit").value, 10);
+      const humanOK = capFeature(lastCapabilities, "humanChallenge").supported !== false;
+      const lyricsOK = capFeature(lastCapabilities, "lyricsOverlay").supported !== false;
       return {
         apiPrefix: ($("apiPrefix").value || "").trim(),
         apiKey: ($("apiKey").value || "").trim(),
@@ -2026,9 +2119,9 @@
         rsshubEnabled: !!($("rsshubEnabled") && $("rsshubEnabled").checked),
         rsshubApiUrl: ($("rsshubApiUrl") && $("rsshubApiUrl").value || "").trim(),
         rsshubAutostart: !!($("rsshubAutostart") && $("rsshubAutostart").checked),
-        humanInteract: !!$("humanInteract").checked,
-        chromeFetchAfterChallenge: !!$("chromeFetchAfterChallenge").checked,
-        challengeFrontDisplay: !!$("challengeFrontDisplay").checked,
+        humanInteract: humanOK && !!$("humanInteract").checked,
+        chromeFetchAfterChallenge: humanOK && !!$("chromeFetchAfterChallenge").checked,
+        challengeFrontDisplay: humanOK && !!$("challengeFrontDisplay").checked,
         challengeCloseDelaySec: (() => {
           const n = parseInt($("challengeCloseDelaySec").value, 10);
           return Number.isFinite(n) && n >= 0 ? Math.min(n, 60) : 3;
@@ -2054,10 +2147,10 @@
         rateLimitPerMinute: Number.isFinite(rpm) && rpm > 0 ? rpm : 60,
         proxyEnabled: !!$("proxyEnabled").checked,
         proxyURL: ($("proxyURL").value || "").trim(),
-        notifyEnabled: !!$("notifyEnabled").checked,
-        notifyLyrics: !!$("notifyLyrics").checked,
-        notifyAlwaysOnTop: !!$("notifyAlwaysOnTop").checked,
-        notifyShowTranslation: !!$("notifyShowTranslation").checked,
+        notifyEnabled: lyricsOK && !!$("notifyEnabled").checked,
+        notifyLyrics: lyricsOK && !!$("notifyLyrics").checked,
+        notifyAlwaysOnTop: lyricsOK && !!$("notifyAlwaysOnTop").checked,
+        notifyShowTranslation: lyricsOK && !!$("notifyShowTranslation").checked,
       };
     }
 
@@ -2163,9 +2256,11 @@
       try {
         const r = await fetch("/api/status");
         const j = await r.json();
+        if (j.capabilities) applyCapabilities(j.capabilities);
         const ch = j.challenge || {};
         const box = $("challengeBox");
-        const front = $("challengeFrontDisplay") ? !!$("challengeFrontDisplay").checked : false;
+        const humanOK = capFeature(lastCapabilities, "humanChallenge").supported !== false;
+        const front = humanOK && $("challengeFrontDisplay") ? !!$("challengeFrontDisplay").checked : false;
         if (ch.active && front) {
           box.classList.add("show");
           $("challengeUrl").textContent = ch.url || "";
@@ -2177,14 +2272,16 @@
         }
         lastChallengeActive = !!ch.active;
         if (j.settings) {
-          if (typeof j.settings.humanInteract === "boolean") {
-            $("humanInteract").checked = j.settings.humanInteract;
-          }
-          if (typeof j.settings.chromeFetchAfterChallenge === "boolean") {
-            $("chromeFetchAfterChallenge").checked = j.settings.chromeFetchAfterChallenge;
-          }
-          if (typeof j.settings.challengeFrontDisplay === "boolean") {
-            $("challengeFrontDisplay").checked = j.settings.challengeFrontDisplay;
+          if (humanOK) {
+            if (typeof j.settings.humanInteract === "boolean") {
+              $("humanInteract").checked = j.settings.humanInteract;
+            }
+            if (typeof j.settings.chromeFetchAfterChallenge === "boolean") {
+              $("chromeFetchAfterChallenge").checked = j.settings.chromeFetchAfterChallenge;
+            }
+            if (typeof j.settings.challengeFrontDisplay === "boolean") {
+              $("challengeFrontDisplay").checked = j.settings.challengeFrontDisplay;
+            }
           }
           if (typeof j.settings.challengeCloseDelaySec === "number" && j.settings.challengeCloseDelaySec >= 0) {
             $("challengeCloseDelaySec").value = String(j.settings.challengeCloseDelaySec);
@@ -2717,10 +2814,19 @@
       const installed = !!j.installed;
       const running = !!j.running;
       const setDis = (id, on) => { const el = $(id); if (el) el.disabled = !!on; };
-      setDis(ids.install, installed);
+      const openbbOK = capFeature(lastCapabilities, "openbbInstall").supported !== false;
+      const rsshubOK = capFeature(lastCapabilities, "rsshubManaged").supported !== false;
+      const canInstall = kind === "openbb" ? openbbOK : rsshubOK;
+      setDis(ids.install, installed || !canInstall);
       setDis(ids.uninstall, !installed);
-      setDis(ids.start, !installed || running);
+      setDis(ids.start, !installed || running || (kind === "rsshub" && !rsshubOK));
       setDis(ids.stop, !running);
+      if (!canInstall) {
+        const el = $(ids.install);
+        if (el) el.title = kind === "openbb"
+          ? (capFeature(lastCapabilities, "openbbInstall").reason || "python3 required")
+          : (capFeature(lastCapabilities, "rsshubManaged").reason || "docker required");
+      }
       const hint = $(ids.hint);
       if (hint) {
         const parts = [
@@ -2728,6 +2834,7 @@
           running ? "running" : "stopped",
         ];
         if (kind === "rsshub" && j.docker === false) parts.push("docker missing");
+        if (kind === "openbb" && !openbbOK) parts.push(capFeature(lastCapabilities, "openbbInstall").reason || "python3 missing");
         if (j.error) parts.push(j.error);
         hint.textContent = ids.label + ": " + parts.join(" · ");
       }
@@ -3372,6 +3479,7 @@
       const btn = $("installArgosBtn");
       if (!btn) return;
       const eng = (data.engines || []).find((e) => e.id === "argos") || {};
+      const pyOK = capFeature(lastCapabilities, "argosInstall").supported !== false;
       btn.classList.remove("secondary", "danger");
       if (eng.managed) {
         btn.dataset.mode = "delete";
@@ -3389,8 +3497,8 @@
       } else {
         btn.dataset.mode = "install";
         btn.textContent = "Install Argos engine";
-        btn.disabled = false;
-        btn.title = "";
+        btn.disabled = !pyOK;
+        btn.title = pyOK ? "" : (capFeature(lastCapabilities, "argosInstall").reason || "python3 required");
       }
     }
 
@@ -3426,9 +3534,14 @@
           });
         });
       });
-      $("trEngineHint").textContent = data.ready
-        ? "Translate API ready for news."
-        : "Install the engine and at least one language pack before using Local helper in news.";
+      const pyFeat = capFeature(lastCapabilities, "argosInstall");
+      if (pyFeat.supported === false) {
+        $("trEngineHint").textContent = "Argos install disabled. " + (pyFeat.reason || "Missing python3.");
+      } else {
+        $("trEngineHint").textContent = data.ready
+          ? "Translate API ready for news."
+          : "Install the engine and at least one language pack before using Local helper in news.";
+      }
       if (data.venv) $("argosVenv").textContent = data.venv;
       if (data.newsUrl) $("newsTranslateUrl").value = data.newsUrl;
       syncArgosEngineBtn(data);
@@ -3648,6 +3761,7 @@
     }
 
     loadSettings()
+      .then(() => pollStatus())
       .then(() => loadLocalIPs())
       .then(() => applyUiLanguage())
       .then(() => loadOpenbbProviderCatalog())
@@ -3656,6 +3770,8 @@
         return Promise.all([
           loadEngines().then(loadVoices),
           loadTranslateEngines(),
+          refreshBridgeManage("openbb").catch(() => {}),
+          refreshBridgeManage("rsshub").catch(() => {}),
         ]);
       })
       .catch((e) => log("Init failed: " + e.message));

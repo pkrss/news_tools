@@ -123,7 +123,7 @@ News Manage → **rssHub** baseURL: `/rsshub/{apiKey}/` (empty key → `_`; appe
 | `/` | GET | Control panel (Basic + TTS + Translate + CORS + Network + Extensions + Lyrics + Logs) |
 | `/health` | GET | Liveness |
 | `/api/settings` | GET/POST | `{…, notifyEnabled, notifyLyrics, notifyShowTranslation, …}` |
-| `/api/status` | GET | Settings + challenge state |
+| `/api/status` | GET | Settings + challenge state + host capabilities (Chrome/display/python/docker; disables unsupported UI) |
 | `/api/local-ips` | GET | Local IPv4 addresses for API host picker |
 | `/api/autofetch/feeds` | GET/DELETE | Auto-fetch feed list (`?url=` to delete) |
 | `/api/autofetch/opml` | GET/POST | Export / import OPML for auto-fetch feeds |

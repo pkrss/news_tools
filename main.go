@@ -86,8 +86,9 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	s := appSettings.get()
 	ch := appChallenge.snapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"settings":  s,
-		"challenge": ch,
+		"settings":     s,
+		"challenge":    ch,
+		"capabilities": probeSystemCapabilities(),
 	})
 }
 
