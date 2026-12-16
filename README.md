@@ -96,7 +96,7 @@ Optional bridges under the **Extensions** tab (OpenBB + RSSHub).
 
 Bridge to a local [OpenBB](https://docs.openbb.co/odp/python/quickstart/rest_api) Platform API. Enable it and set the API address (default `http://127.0.0.1:6900`).
 
-Extensions → OpenBB → **Install / Start / Stop / Uninstall** (and optional **Start with program** / **Stop with program**) manage a helper venv at `~/.local/share/pkrss-helper/openbb` using the same packages as:
+Extensions → OpenBB → **Install / Start / Stop / Uninstall / Check for updates** (and optional **Start with program** / **Stop with program**) manage a helper venv at `~/.local/share/pkrss-helper/openbb` using the same packages as:
 
 ```bash
 python3 -m venv ~/.local/share/pkrss-helper/openbb
@@ -110,7 +110,7 @@ News Manage → **open_bb** baseURL: `/openbb/{apiKey}/` (empty key → `_`). Ap
 
 Bridge to a local [RSSHub](https://docs.rsshub.app/) instance. Enable it and set the address (default `http://127.0.0.1:1200`).
 
-Extensions → RSSHub → **Install / Start / Stop / Uninstall** (and optional **Start with program** / **Stop with program**) manage a Docker container named `rsshub` (image `diygod/rsshub`), same as:
+Extensions → RSSHub → **Install / Start / Stop / Uninstall / Check for updates** (and optional **Start with program** / **Stop with program** / **Scheduled update** with interval in days, default off) manage a Docker container named `rsshub` (image `diygod/rsshub`), same as:
 
 ```bash
 docker run -d --name rsshub -p 1200:1200 diygod/rsshub
@@ -147,13 +147,13 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/translate/install` | POST | `{action:"engine"\|"packages", pairs?:[]}` |
 | `/openbb/status` | GET | OpenBB bridge status (`openbbEnabled`, `openbbApiUrl`, `managed`, providers) |
 | `/openbb/providers` | GET | Provider + RSS outlet catalog (always on) |
-| `/openbb/manage` | GET/POST | Managed install/start/stop/uninstall; `set_fmp_key` + `{fmpApiKey}` |
+| `/openbb/manage` | GET/POST | Managed install/start/stop/uninstall/update; `set_fmp_key` + `{fmpApiKey}` |
 | `/openbb/rss/news/world` | GET | World news → RSS (`provider=fmp\|tiingo`) |
 | `/openbb/rss/news/company` | GET | Company news → RSS (`provider=`, `symbol=`) |
 | `/openbb/rss/news/rss` | GET | OpenBB News RSS outlet → RSS (`outlet=`) |
 | `/openbb/api/v1/…` | GET/POST | JSON reverse proxy to configured OpenBB API |
 | `/rsshub/status` | GET | RSSHub bridge status (`rsshubEnabled`, `rsshubApiUrl`, `managed`) |
-| `/rsshub/manage` | GET/POST | Managed Docker install/start/stop/uninstall (`{action}`) |
+| `/rsshub/manage` | GET/POST | Managed Docker install/start/stop/uninstall/update (`{action}`) |
 | `/rsshub/{route}` | GET | Reverse proxy to configured RSSHub (e.g. `/rsshub/twitter/user/DIYgod`) |
 | `/lyrics/config` | GET | `{enabled, lyrics, translation}` — news page probes this (no apiKey) |
 | `/lyrics` | GET/POST | Desktop lyrics state; POST `{action:"show"\|"update"\|"hide", title, line, lineTr, text, charIndex, charLen}` |

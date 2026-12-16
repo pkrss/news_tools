@@ -276,6 +276,25 @@ func openbbRestart() error {
 	return openbbStart()
 }
 
+func openbbUpdate() error {
+	if !openbbInstalled() {
+		return fmt.Errorf("OpenBB not installed; run Install first")
+	}
+	wasRunning := appOpenBBProc.running()
+	if wasRunning {
+		_ = openbbForceStop()
+	}
+	appLogs.Emit("info", "openbb", "Checking for package updates…")
+	if err := openbbInstall(); err != nil {
+		return err
+	}
+	appLogs.Emit("info", "openbb", "Update finished")
+	if wasRunning {
+		return openbbStart()
+	}
+	return nil
+}
+
 func openbbSetFMPKeyAndRestart(key string) error {
 	if err := setOpenBBFMPKey(key); err != nil {
 		return err
@@ -450,18 +469,84 @@ func rsshubStop() error {
 	return nil
 }
 
+func dockerImageIDsEqual(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+func rsshubRecreateContainer(wasRunning bool) error {
+	appLogs.Emit("info", "rsshub", "Recreating container with new image")
+	if err := runLoggedCmd(dockerCmd("rm", "-f", rsshubContainer), "rsshub"); err != nil {
+		return fmt.Errorf("docker rm: %w", err)
+	}
+	port := rsshubPublishPort()
+	publish := fmt.Sprintf("%d:%d", port, rsshubContainerPort)
+	if err := runLoggedCmd(dockerCmd("create", "--name", rsshubContainer, "-p", publish, rsshubImage), "rsshub"); err != nil {
+		return fmt.Errorf("docker create: %w", err)
+	}
+	if wasRunning {
+		if err := runLoggedCmd(dockerCmd("start", rsshubContainer), "rsshub"); err != nil {
+			return fmt.Errorf("docker start: %w", err)
+		}
+	}
+	return nil
+}
+
+func rsshubUpdate() (updated bool, err error) {
+	if dockerBin() == "" {
+		return false, fmt.Errorf("docker not found on PATH")
+	}
+	exists, wasRunning, err := rsshubContainerState()
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, fmt.Errorf("RSSHub not installed; run Install first")
+	}
+	oldID, _ := dockerOutput("inspect", "-f", "{{.Image}}", rsshubContainer)
+	appLogs.Emit("info", "rsshub", "Checking for image updates (docker pull "+rsshubImage+")…")
+	if err := runLoggedCmd(dockerCmd("pull", rsshubImage), "rsshub"); err != nil {
+		return false, fmt.Errorf("docker pull: %w", err)
+	}
+	newID, err := dockerOutput("inspect", "-f", "{{.Id}}", rsshubImage)
+	if err != nil {
+		return false, err
+	}
+	if dockerImageIDsEqual(oldID, newID) {
+		appLogs.Emit("info", "rsshub", "Already up to date")
+		appSettings.markRSSHubUpdated()
+		return false, nil
+	}
+	if err := rsshubRecreateContainer(wasRunning); err != nil {
+		return false, err
+	}
+	appLogs.Emit("info", "rsshub", "Update finished")
+	appSettings.markRSSHubUpdated()
+	return true, nil
+}
+
 func rsshubManageStatus() map[string]any {
 	s := appSettings.get()
 	exists, running, err := rsshubContainerState()
 	out := map[string]any{
-		"installed": exists,
-		"running":   running,
-		"autostart": s.RSSHubAutostart,
-		"autostop":  s.RSSHubAutostop,
-		"container": rsshubContainer,
-		"image":     rsshubImage,
-		"docker":    dockerBin() != "",
-		"busy":      bridgeBusyWho() == "rsshub",
+		"installed":      exists,
+		"running":        running,
+		"autostart":      s.RSSHubAutostart,
+		"autostop":       s.RSSHubAutostop,
+		"autoUpdate":     s.RSSHubAutoUpdate,
+		"autoUpdateDays": s.RSSHubAutoUpdateDays,
+		"lastUpdateAt":   s.RSSHubLastUpdateAt,
+		"container":      rsshubContainer,
+		"image":          rsshubImage,
+		"docker":         dockerBin() != "",
+		"busy":           bridgeBusyWho() == "rsshub",
 	}
 	if err != nil {
 		out["error"] = err.Error()
@@ -507,6 +592,8 @@ func handleBridgeManage(w http.ResponseWriter, r *http.Request, kind string) {
 				runErr = openbbStart()
 			case "stop":
 				runErr = openbbStop()
+			case "update":
+				runErr = openbbUpdate()
 			case "set_fmp_key":
 				runErr = openbbSetFMPKeyAndRestart(body.FmpApiKey)
 			default:
@@ -523,6 +610,17 @@ func handleBridgeManage(w http.ResponseWriter, r *http.Request, kind string) {
 				runErr = rsshubStart()
 			case "stop":
 				runErr = rsshubStop()
+			case "update":
+				var updated bool
+				updated, runErr = rsshubUpdate()
+				if runErr == nil {
+					st := map[string]any{"ok": true, "updated": updated}
+					for k, v := range rsshubManageStatus() {
+						st[k] = v
+					}
+					writeJSON(w, http.StatusOK, st)
+					return
+				}
 			default:
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown action"})
 				return
@@ -566,6 +664,70 @@ func startBridgeAutostart() {
 		if err := rsshubStart(); err != nil {
 			appLogs.Emit("warn", "rsshub", "autostart failed: "+err.Error())
 		}
+	}
+}
+
+var (
+	rsshubAutoUpdateWake = make(chan struct{}, 1)
+)
+
+func nudgeRSSHubAutoUpdate() {
+	select {
+	case rsshubAutoUpdateWake <- struct{}{}:
+	default:
+	}
+}
+
+func startRSSHubAutoUpdate() {
+	go func() {
+		time.Sleep(90 * time.Second)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		checkRSSHubAutoUpdate()
+		for {
+			select {
+			case <-ticker.C:
+				checkRSSHubAutoUpdate()
+			case <-rsshubAutoUpdateWake:
+				checkRSSHubAutoUpdate()
+			}
+		}
+	}()
+}
+
+func checkRSSHubAutoUpdate() {
+	s := appSettings.get()
+	if !s.RSSHubAutoUpdate {
+		return
+	}
+	if !rsshubInstalled() {
+		return
+	}
+	days := s.RSSHubAutoUpdateDays
+	if days <= 0 {
+		days = 1
+	}
+	interval := time.Duration(days) * 24 * time.Hour
+	if s.RSSHubLastUpdateAt > 0 {
+		last := time.Unix(s.RSSHubLastUpdateAt, 0)
+		if time.Since(last) < interval {
+			return
+		}
+	}
+	if err := beginBridgeBusy("rsshub"); err != nil {
+		return
+	}
+	defer endBridgeBusy()
+	appLogs.Emit("info", "rsshub", "Scheduled update starting")
+	updated, err := rsshubUpdate()
+	if err != nil {
+		appLogs.Emit("warn", "rsshub", "scheduled update failed: "+err.Error())
+		return
+	}
+	if updated {
+		appLogs.Emit("info", "rsshub", "Scheduled update applied new image")
+	} else {
+		appLogs.Emit("info", "rsshub", "Scheduled update: already up to date")
 	}
 }
 

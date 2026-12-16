@@ -35,6 +35,9 @@ type Settings struct {
 	RSSHubAPIURL                string          `json:"rsshubApiUrl"`
 	RSSHubAutostart             bool            `json:"rsshubAutostart"`
 	RSSHubAutostop              bool            `json:"rsshubAutostop"`
+	RSSHubAutoUpdate            bool            `json:"rsshubAutoUpdate"`
+	RSSHubAutoUpdateDays        int             `json:"rsshubAutoUpdateDays"`
+	RSSHubLastUpdateAt          int64           `json:"rsshubLastUpdateAt"`
 	HumanInteract               bool            `json:"humanInteract"`
 	ChromeFetchAfterChallenge   bool            `json:"chromeFetchAfterChallenge"`
 	ChallengeFrontDisplay       bool            `json:"challengeFrontDisplay"`
@@ -83,6 +86,9 @@ func defaultSettings() Settings {
 		RSSHubAPIURL:                defaultRSSHubAPIURL,
 		RSSHubAutostart:             false,
 		RSSHubAutostop:              false,
+		RSSHubAutoUpdate:            false,
+		RSSHubAutoUpdateDays:        1,
+		RSSHubLastUpdateAt:          0,
 		HumanInteract:               true,
 		ChromeFetchAfterChallenge:   true,
 		ChallengeFrontDisplay:       false,
@@ -224,6 +230,15 @@ func normalizeSettings(s Settings) Settings {
 	}
 	if !out.RSSHubAutostart {
 		out.RSSHubAutostop = false
+	}
+	if out.RSSHubAutoUpdateDays <= 0 {
+		out.RSSHubAutoUpdateDays = 1
+	}
+	if out.RSSHubAutoUpdateDays > 365 {
+		out.RSSHubAutoUpdateDays = 365
+	}
+	if out.RSSHubLastUpdateAt < 0 {
+		out.RSSHubLastUpdateAt = 0
 	}
 	return out
 }
@@ -489,6 +504,14 @@ func newSettingsStore() *settingsStore {
 			s.RSSHubAutostop = false
 			dirty = true
 		}
+		if _, has := raw["rsshubAutoUpdate"]; !has {
+			s.RSSHubAutoUpdate = false
+			dirty = true
+		}
+		if _, has := raw["rsshubAutoUpdateDays"]; !has {
+			s.RSSHubAutoUpdateDays = 1
+			dirty = true
+		}
 		s = normalizeSettings(s)
 		if dirty {
 			saveSettingsToDisk(s)
@@ -506,14 +529,26 @@ func (st *settingsStore) get() Settings {
 	return st.s
 }
 
+func (st *settingsStore) markRSSHubUpdated() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.s.RSSHubLastUpdateAt = time.Now().Unix()
+	saveSettingsToDisk(st.s)
+}
+
 func (st *settingsStore) set(s Settings) Settings {
 	st.mu.Lock()
+	// Client forms omit server-managed timestamps; keep the existing value.
+	if s.RSSHubLastUpdateAt == 0 && st.s.RSSHubLastUpdateAt > 0 {
+		s.RSSHubLastUpdateAt = st.s.RSSHubLastUpdateAt
+	}
 	st.s = normalizeSettings(s)
 	saveSettingsToDisk(st.s)
 	out := st.s
 	st.mu.Unlock()
 	appLyrics.syncFromSettings(out)
 	appAutoFetch.onSettings(out)
+	nudgeRSSHubAutoUpdate()
 	return out
 }
 
@@ -609,6 +644,8 @@ func (s Settings) summary() string {
 		"rsshubApiUrl=" + s.RSSHubAPIURL,
 		"rsshubAutostart=" + strconv.FormatBool(s.RSSHubAutostart),
 		"rsshubAutostop=" + strconv.FormatBool(s.RSSHubAutostop),
+		"rsshubAutoUpdate=" + strconv.FormatBool(s.RSSHubAutoUpdate),
+		"rsshubAutoUpdateDays=" + strconv.Itoa(s.RSSHubAutoUpdateDays),
 		"humanInteract=" + strconv.FormatBool(s.HumanInteract),
 		"chromeFetchAfterChallenge=" + strconv.FormatBool(s.ChromeFetchAfterChallenge),
 		"challengeFrontDisplay=" + strconv.FormatBool(s.ChallengeFrontDisplay),

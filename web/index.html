@@ -1348,6 +1348,7 @@
         <button type="button" class="secondary" id="openbbUninstallBtn">Uninstall</button>
         <button type="button" id="openbbStartBtn">Start</button>
         <button type="button" class="secondary" id="openbbStopBtn">Stop</button>
+        <button type="button" class="secondary" id="openbbUpdateBtn">Check for updates</button>
       </div>
       <div class="row" style="margin-top:0.85rem">
         <div>
@@ -1424,6 +1425,7 @@
         <button type="button" class="secondary" id="rsshubUninstallBtn">Uninstall</button>
         <button type="button" id="rsshubStartBtn">Start</button>
         <button type="button" class="secondary" id="rsshubStopBtn">Stop</button>
+        <button type="button" class="secondary" id="rsshubUpdateBtn">Check for updates</button>
       </div>
       <div class="row" style="margin-top:0.85rem">
         <div>
@@ -1444,6 +1446,23 @@
           <input type="checkbox" id="rsshubAutostop" />
           <span></span>
         </label>
+      </div>
+      <div class="row" style="margin-top:0.65rem">
+        <div>
+          <label for="rsshubAutoUpdate">Scheduled update</label>
+          <span class="desc">Pull and recreate the managed container on a schedule (default off).</span>
+        </div>
+        <label class="switch" title="Scheduled RSSHub update">
+          <input type="checkbox" id="rsshubAutoUpdate" />
+          <span></span>
+        </label>
+      </div>
+      <div class="row" id="rsshubAutoUpdateDaysRow" style="margin-top:0.65rem" hidden>
+        <div>
+          <label for="rsshubAutoUpdateDays">Update interval (days)</label>
+          <span class="desc">How often to check for a newer <code>diygod/rsshub</code> image.</span>
+        </div>
+        <input type="number" id="rsshubAutoUpdateDays" min="1" max="365" step="1" value="1" style="width:5.5rem" />
       </div>
       <p class="hint" id="rsshubManageHint" style="margin-top:0.65rem">Default install uses Docker (<code>diygod/rsshub</code> on port 1200) as in the tutorial.</p>
       <pre class="log" id="rsshubManageOut" style="min-height:2.5rem;margin-top:0.65rem"></pre>
@@ -2009,7 +2028,12 @@
       if (typeof s.rsshubApiUrl === "string" && $("rsshubApiUrl")) $("rsshubApiUrl").value = s.rsshubApiUrl;
       if (typeof s.rsshubAutostart === "boolean" && $("rsshubAutostart")) $("rsshubAutostart").checked = s.rsshubAutostart;
       if (typeof s.rsshubAutostop === "boolean" && $("rsshubAutostop")) $("rsshubAutostop").checked = s.rsshubAutostop;
+      if (typeof s.rsshubAutoUpdate === "boolean" && $("rsshubAutoUpdate")) $("rsshubAutoUpdate").checked = s.rsshubAutoUpdate;
+      if (typeof s.rsshubAutoUpdateDays === "number" && s.rsshubAutoUpdateDays > 0 && $("rsshubAutoUpdateDays")) {
+        $("rsshubAutoUpdateDays").value = String(s.rsshubAutoUpdateDays);
+      }
       syncBridgeAutostopRows();
+      syncRSSHubAutoUpdateRow();
       refreshBridgeManage("openbb").catch(() => {});
       refreshBridgeManage("rsshub").catch(() => {});
       if (typeof s.humanInteract === "boolean") $("humanInteract").checked = s.humanInteract;
@@ -2161,6 +2185,11 @@
         rsshubApiUrl: ($("rsshubApiUrl") && $("rsshubApiUrl").value || "").trim(),
         rsshubAutostart: !!($("rsshubAutostart") && $("rsshubAutostart").checked),
         rsshubAutostop: !!($("rsshubAutostart") && $("rsshubAutostart").checked && $("rsshubAutostop") && $("rsshubAutostop").checked),
+        rsshubAutoUpdate: !!($("rsshubAutoUpdate") && $("rsshubAutoUpdate").checked),
+        rsshubAutoUpdateDays: (() => {
+          const n = parseInt($("rsshubAutoUpdateDays") && $("rsshubAutoUpdateDays").value, 10);
+          return Number.isFinite(n) && n > 0 ? Math.min(n, 365) : 1;
+        })(),
         humanInteract: humanOK && !!$("humanInteract").checked,
         chromeFetchAfterChallenge: humanOK && !!$("chromeFetchAfterChallenge").checked,
         challengeFrontDisplay: humanOK && !!$("challengeFrontDisplay").checked,
@@ -2902,12 +2931,12 @@
       return kind === "openbb"
         ? {
             install: "openbbInstallBtn", uninstall: "openbbUninstallBtn",
-            start: "openbbStartBtn", stop: "openbbStopBtn",
+            start: "openbbStartBtn", stop: "openbbStopBtn", update: "openbbUpdateBtn",
             hint: "openbbManageHint", out: "openbbManageOut", label: "OpenBB",
           }
         : {
             install: "rsshubInstallBtn", uninstall: "rsshubUninstallBtn",
-            start: "rsshubStartBtn", stop: "rsshubStopBtn",
+            start: "rsshubStartBtn", stop: "rsshubStopBtn", update: "rsshubUpdateBtn",
             hint: "rsshubManageHint", out: "rsshubManageOut", label: "RSSHub",
           };
     }
@@ -2924,6 +2953,7 @@
       setDis(ids.uninstall, !installed);
       setDis(ids.start, !installed || running || (kind === "rsshub" && !rsshubOK));
       setDis(ids.stop, !running);
+      setDis(ids.update, !installed || (kind === "rsshub" && !rsshubOK) || (kind === "openbb" && !openbbOK));
       if (!canInstall) {
         const el = $(ids.install);
         if (el) el.title = kind === "openbb"
@@ -2938,6 +2968,9 @@
         ];
         if (kind === "rsshub" && j.docker === false) parts.push("docker missing");
         if (kind === "openbb" && !openbbOK) parts.push(capFeature(lastCapabilities, "openbbInstall").reason || "python3 missing");
+        if (kind === "rsshub" && j.lastUpdateAt) {
+          try { parts.push("last update " + new Date(j.lastUpdateAt * 1000).toLocaleString()); } catch (_) {}
+        }
         if (j.error) parts.push(j.error);
         hint.textContent = ids.label + ": " + parts.join(" · ");
       }
@@ -2968,7 +3001,7 @@
     async function runBridgeManage(kind, action) {
       const ids = bridgeManageIds(kind);
       const out = $(ids.out);
-      const btns = [ids.install, ids.uninstall, ids.start, ids.stop].map((id) => $(id)).filter(Boolean);
+      const btns = [ids.install, ids.uninstall, ids.start, ids.stop, ids.update].map((id) => $(id)).filter(Boolean);
       btns.forEach((b) => { b.disabled = true; });
       try {
         if (action === "uninstall" && !confirm("Uninstall managed " + ids.label + "?")) {
@@ -2985,7 +3018,14 @@
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || r.status);
         applyBridgeManageStatus(kind, j);
-        log(ids.label + " " + action + " done");
+        if (action === "update") {
+          const msg = (kind === "rsshub" && j.updated === false)
+            ? ids.label + " already up to date"
+            : ids.label + " update done";
+          log(msg);
+        } else {
+          log(ids.label + " " + action + " done");
+        }
       } catch (e) {
         if (out) out.textContent = String(e && e.message || e);
         log(ids.label + " " + action + " failed: " + (e && e.message || e));
@@ -3000,6 +3040,11 @@
       if ($("rsshubAutostopRow")) $("rsshubAutostopRow").hidden = !rsshubOn;
       if (!openbbOn && $("openbbAutostop")) $("openbbAutostop").checked = false;
       if (!rsshubOn && $("rsshubAutostop")) $("rsshubAutostop").checked = false;
+    }
+
+    function syncRSSHubAutoUpdateRow() {
+      const on = !!($("rsshubAutoUpdate") && $("rsshubAutoUpdate").checked);
+      if ($("rsshubAutoUpdateDaysRow")) $("rsshubAutoUpdateDaysRow").hidden = !on;
     }
 
     $("openbbEnabled")?.addEventListener("change", saveSettings);
@@ -3033,6 +3078,7 @@
     $("openbbUninstallBtn")?.addEventListener("click", () => runBridgeManage("openbb", "uninstall"));
     $("openbbStartBtn")?.addEventListener("click", () => runBridgeManage("openbb", "start"));
     $("openbbStopBtn")?.addEventListener("click", () => runBridgeManage("openbb", "stop"));
+    $("openbbUpdateBtn")?.addEventListener("click", () => runBridgeManage("openbb", "update"));
     $("openbbFmpSaveBtn")?.addEventListener("click", async () => {
       const out = $("openbbManageOut") || $("openbbOut");
       const inp = $("openbbFmpApiKey");
@@ -3070,6 +3116,8 @@
     $("rsshubApiUrl")?.addEventListener("change", saveSettings);
     $("rsshubAutostart")?.addEventListener("change", () => { syncBridgeAutostopRows(); saveSettings(); });
     $("rsshubAutostop")?.addEventListener("change", saveSettings);
+    $("rsshubAutoUpdate")?.addEventListener("change", () => { syncRSSHubAutoUpdateRow(); saveSettings(); });
+    $("rsshubAutoUpdateDays")?.addEventListener("change", saveSettings);
     $("rsshubSaveBtn")?.addEventListener("click", () => saveSettings().catch((e) => log("Save failed: " + e.message)));
     $("copyRsshubSampleUrl")?.addEventListener("click", () => {
       const el = $("newsRsshubSampleUrl");
@@ -3094,6 +3142,7 @@
     $("rsshubUninstallBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "uninstall"));
     $("rsshubStartBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "start"));
     $("rsshubStopBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "stop"));
+    $("rsshubUpdateBtn")?.addEventListener("click", () => runBridgeManage("rsshub", "update"));
     $("humanInteract").addEventListener("change", saveSettings);
     $("chromeFetchAfterChallenge").addEventListener("change", saveSettings);
     $("challengeFrontDisplay").addEventListener("change", saveSettings);
