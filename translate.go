@@ -678,11 +678,11 @@ func handleTranslate(w http.ResponseWriter, r *http.Request) {
 		split := r.URL.Query().Get("split") != "0" && r.URL.Query().Get("split") != "false"
 		out, err := doTranslate(q, source, target, split)
 		if err != nil {
-			appLogs.Emit("error", "translate", err.Error())
+			logClient(r, "error", "translate", err.Error())
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		appLogs.Emit("info", "translate", fmt.Sprintf("%s→%s · %d chars", out["source"], out["target"], len(q)))
+		logClient(r, "info", "translate", fmt.Sprintf("%s→%s · %d chars", out["source"], out["target"], len(q)))
 		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:
 		var body translateReq
@@ -697,11 +697,11 @@ func handleTranslate(w http.ResponseWriter, r *http.Request) {
 		if len(body.Items) > 0 {
 			out, err := doTranslateBatch(body.Items, body.Source, body.Target, split)
 			if err != nil {
-				appLogs.Emit("error", "translate", err.Error())
+				logClient(r, "error", "translate", err.Error())
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
 			}
-			appLogs.Emit("info", "translate", fmt.Sprintf("batch · %d items", len(body.Items)))
+			logClient(r, "info", "translate", fmt.Sprintf("batch · %d items", len(body.Items)))
 			writeJSON(w, http.StatusOK, out)
 			return
 		}
@@ -715,11 +715,11 @@ func handleTranslate(w http.ResponseWriter, r *http.Request) {
 		}
 		out, err := doTranslate(q, source, body.Target, split)
 		if err != nil {
-			appLogs.Emit("error", "translate", err.Error())
+			logClient(r, "error", "translate", err.Error())
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		appLogs.Emit("info", "translate", fmt.Sprintf("%s→%s · %d chars", out["source"], out["target"], len(q)))
+		logClient(r, "info", "translate", fmt.Sprintf("%s→%s · %d chars", out["source"], out["target"], len(q)))
 		writeJSON(w, http.StatusOK, out)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

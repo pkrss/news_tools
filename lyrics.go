@@ -167,7 +167,7 @@ func handleLyrics(w http.ResponseWriter, r *http.Request) {
 		switch action {
 		case "hide", "stop", "close":
 			appLyrics.hide()
-			appLogs.Emit("info", "notify", "lyrics hide")
+			logClient(r, "info", "notify", "lyrics hide")
 			writeJSON(w, http.StatusOK, appLyrics.snapshot())
 			return
 		case "show", "update":
@@ -205,7 +205,7 @@ func handleLyrics(w http.ResponseWriter, r *http.Request) {
 			st.Visible = s.NotifyLyrics
 			appLyrics.setState(st)
 			if action == "show" {
-				appLogs.Emit("info", "notify", "lyrics show · "+st.Title)
+				logClient(r, "info", "notify", "lyrics show · "+st.Title)
 			}
 			writeJSON(w, http.StatusOK, st)
 		default:

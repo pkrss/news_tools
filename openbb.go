@@ -340,7 +340,7 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	body, status, err := fetchOpenBBJSON(r, target)
 	if err != nil {
-		appLogs.Emit("error", "openbb", "RSS fetch failed: "+err.Error())
+		logClient(r, "error", "openbb", "RSS fetch failed: "+err.Error())
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error":   "openbb_upstream_error",
 			"message": err.Error(),
@@ -349,7 +349,7 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 		return
 	}
 	if status >= 400 {
-		appLogs.Emit("warn", "openbb", "RSS upstream "+strconv.Itoa(status)+" · "+target)
+		logClient(r, "warn", "openbb", "RSS upstream "+strconv.Itoa(status)+" · "+target)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(status)
 		_, _ = w.Write(body)
@@ -363,7 +363,7 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 		})
 		return
 	}
-	appLogs.Emit("info", "openbb", "RSS ok · "+title+" · "+target)
+	logClient(r, "info", "openbb", "RSS ok · "+title+" · "+target)
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(rss)
@@ -372,7 +372,7 @@ func handleOpenBBRSS(w http.ResponseWriter, r *http.Request, path string) {
 func proxyOpenBB(w http.ResponseWriter, r *http.Request, target string, _ bool) {
 	body, status, err := fetchOpenBBRaw(r, target)
 	if err != nil {
-		appLogs.Emit("error", "openbb", "proxy failed: "+err.Error())
+		logClient(r, "error", "openbb", "proxy failed: "+err.Error())
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error":   "openbb_upstream_error",
 			"message": err.Error(),
@@ -380,7 +380,7 @@ func proxyOpenBB(w http.ResponseWriter, r *http.Request, target string, _ bool) 
 		})
 		return
 	}
-	appLogs.Emit("info", "openbb", "proxy "+strconv.Itoa(status)+" · "+target)
+	logClient(r, "info", "openbb", "proxy "+strconv.Itoa(status)+" · "+target)
 	ct := "application/json; charset=utf-8"
 	w.Header().Set("Content-Type", ct)
 	w.WriteHeader(status)

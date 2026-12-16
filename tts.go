@@ -1106,17 +1106,17 @@ func handleTTSAudio(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	appLogs.Emit("info", "tts", "audio "+r.Method+" lang="+firstNonEmpty(req.Lang, "auto")+" · "+ttsPreview(req.Text))
+	logClient(r, "info", "tts", "audio "+r.Method+" lang="+firstNonEmpty(req.Lang, "auto")+" · "+ttsPreview(req.Text))
 	wav, usedVoice, engine, err := synthesizeWAV(req.Text, req.Lang, req.Voice, req.Rate)
 	if err != nil {
-		appLogs.Emit("error", "tts", "audio failed: "+err.Error())
+		logClient(r, "error", "tts", "audio failed: "+err.Error())
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"error":   "tts_unavailable",
 			"message": err.Error(),
 		})
 		return
 	}
-	appLogs.Emit("info", "tts", "audio OK · "+engine+" · "+usedVoice+" · "+strconv.Itoa(len(wav))+" bytes")
+	logClient(r, "info", "tts", "audio OK · "+engine+" · "+usedVoice+" · "+strconv.Itoa(len(wav))+" bytes")
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Header().Set("X-TTS-Engine", engine)
 	w.Header().Set("X-TTS-Voice", usedVoice)
@@ -1148,7 +1148,8 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 	if req.Loop {
 		msg = "speak loop queued"
 	}
-	appLogs.Emit("info", "tts", msg+" · "+ttsPreview(req.Text))
+	ip := clientIP(r)
+	logClient(r, "info", "tts", msg+" · "+ttsPreview(req.Text))
 	go func() {
 		defer func() {
 			speakMu.Lock()
@@ -1160,7 +1161,7 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 		for {
 			if err := runSpeakOnce(req.Text, req.Lang, req.Voice, req.Rate, gen); err != nil {
 				if err.Error() != "stopped" {
-					appLogs.Emit("error", "tts", "speak failed: "+err.Error())
+					appLogs.Emit("error", "tts", prefixClientIP(ip, "speak failed: "+err.Error()))
 					log.Printf("TTS speak error: %v", err)
 				}
 				return
@@ -1189,7 +1190,7 @@ func handleSpeakStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stopSpeak()
-	appLogs.Emit("info", "tts", "speak stopped")
+	logClient(r, "info", "tts", "speak stopped")
 	writeJSON(w, http.StatusOK, map[string]any{"status": "stopped"})
 }
 

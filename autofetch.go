@@ -410,7 +410,7 @@ func (a *autoFetchService) fetchOne(feedURL string, s Settings, fromAPI bool) {
 	appLogs.Emit("info", "autofetch", "GET "+feedURL)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	status, ct, body, err := fetchRemoteRSS(ctx, feedURL)
+	status, ct, body, err := fetchRemoteRSS(ctx, feedURL, "")
 	if err != nil {
 		appLogs.Emit("error", "autofetch", "fail "+feedURL+": "+err.Error())
 		a.recordFailure(feedURL, err.Error(), s)
@@ -829,7 +829,7 @@ func tryServeAutoFetch(w http.ResponseWriter, r *http.Request, feedURL string) b
 	if body == nil {
 		return false
 	}
-	appLogs.Emit("info", "proxy", "RSS autofetch hit · "+itoa(len(items))+" · "+feedURL)
+	logClient(r, "info", "proxy", "RSS autofetch hit · "+itoa(len(items))+" · "+feedURL)
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
 	w.Header().Set("X-AutoFetch", "1")
 	w.WriteHeader(http.StatusOK)

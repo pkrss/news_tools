@@ -39,6 +39,17 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+func prefixClientIP(ip, message string) string {
+	if ip == "" {
+		return message
+	}
+	return ip + " · " + message
+}
+
+func logClient(r *http.Request, level, category, message string) {
+	appLogs.Emit(level, category, prefixClientIP(clientIP(r), message))
+}
+
 func requestIP(r *http.Request) net.IP {
 	ip := net.ParseIP(clientIP(r))
 	if ip == nil {

@@ -125,7 +125,7 @@ func handleRSSHubProxy(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		appLogs.Emit("error", "rsshub", "proxy failed: "+err.Error())
+		logClient(r, "error", "rsshub", "proxy failed: "+err.Error())
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error":   "rsshub_upstream_error",
 			"message": err.Error(),
@@ -143,7 +143,7 @@ func handleRSSHubProxy(w http.ResponseWriter, r *http.Request, path string) {
 		})
 		return
 	}
-	appLogs.Emit("info", "rsshub", "proxy "+strconv.Itoa(res.StatusCode)+" · "+target)
+	logClient(r, "info", "rsshub", "proxy "+strconv.Itoa(res.StatusCode)+" · "+target)
 	ct := res.Header.Get("Content-Type")
 	if ct == "" {
 		ct = "application/xml; charset=utf-8"
