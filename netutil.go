@@ -177,15 +177,30 @@ func cidrContains(n *net.IPNet, ip net.IP) bool {
 	return false
 }
 
+// isLocalhostIP is true for 127.0.0.1 and ::1, including the IPv4-mapped form.
+func isLocalhostIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.Equal(net.IPv4(127, 0, 0, 1))
+	}
+	return ip.Equal(net.IPv6loopback)
+}
+
 // ipAllowed reports whether ip may connect. With both modes off, every address is allowed.
+// 127.0.0.1 and ::1 stay allowed while a list is on.
 func (s Settings) ipAllowed(ip net.IP) bool {
+	if !s.IPWhitelistEnabled && !s.IPBlacklistEnabled {
+		return true
+	}
+	if isLocalhostIP(ip) {
+		return true
+	}
 	if s.IPWhitelistEnabled {
 		return ipMatchesList(ip, s.IPWhitelist)
 	}
-	if s.IPBlacklistEnabled {
-		return ip != nil && !ipMatchesList(ip, s.IPBlacklist)
-	}
-	return true
+	return ip != nil && !ipMatchesList(ip, s.IPBlacklist)
 }
 
 func (s Settings) ipFilterSummary() string {

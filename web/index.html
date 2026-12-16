@@ -984,7 +984,7 @@
         <input type="password" id="adminPassword" placeholder="(empty = no auth)" spellcheck="false" autocomplete="new-password" />
       </div>
       </form>
-      <p class="hint">Client IP filter for this panel and every API. Off by default. One IPv4, IPv6, or CIDR per line. Blacklist and whitelist cannot both be on. A save that would block this browser is rejected.</p>
+      <p class="hint">Client IP filter for this panel and every API. Off by default. One IPv4, IPv6, or CIDR per line. Blacklist and whitelist cannot both be on. 127.0.0.1 and ::1 are always allowed. A save that would block this browser is rejected.</p>
       <div class="row">
         <div>
           <label for="ipBlacklistEnabled">IP blacklist</label>
@@ -1011,7 +1011,7 @@
       </div>
       <div class="field" style="margin-top:0.85rem">
         <label for="ipWhitelist">Allowed addresses</label>
-        <textarea id="ipWhitelist" class="host-list" placeholder="127.0.0.1&#10;::1&#10;192.168.1.0/24" spellcheck="false" disabled></textarea>
+        <textarea id="ipWhitelist" class="host-list" placeholder="192.168.1.0/24&#10;2001:db8::/32" spellcheck="false" disabled></textarea>
       </div>
       <div class="actions">
         <button type="button" id="saveBasicBtn">Save</button>

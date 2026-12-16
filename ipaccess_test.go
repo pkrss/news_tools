@@ -78,6 +78,30 @@ func TestIPAllowed(t *testing.T) {
 	if white.ipAllowed(other) || white.ipAllowed(nil) {
 		t.Fatal("whitelist should block others")
 	}
+
+	localOnly := normalizeSettings(Settings{
+		IPWhitelistEnabled: true,
+		IPWhitelist:        []string{"10.0.0.0/8"},
+	})
+	for _, raw := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1"} {
+		if !localOnly.ipAllowed(net.ParseIP(raw)) {
+			t.Fatalf("whitelist should always allow %s", raw)
+		}
+	}
+	if localOnly.ipAllowed(net.ParseIP("127.0.0.2")) || localOnly.ipAllowed(net.ParseIP("192.168.1.1")) {
+		t.Fatal("whitelist should still block non-local clients")
+	}
+
+	blockLocal := normalizeSettings(Settings{
+		IPBlacklistEnabled: true,
+		IPBlacklist:        []string{"127.0.0.1", "::1", "10.0.0.0/8"},
+	})
+	if !blockLocal.ipAllowed(net.ParseIP("127.0.0.1")) || !blockLocal.ipAllowed(net.ParseIP("::1")) {
+		t.Fatal("blacklist should always allow localhost")
+	}
+	if blockLocal.ipAllowed(other) {
+		t.Fatal("blacklist should still block listed clients")
+	}
 }
 
 func TestIPAccessMiddleware(t *testing.T) {
@@ -85,7 +109,7 @@ func TestIPAccessMiddleware(t *testing.T) {
 	old := appSettings.s
 	appSettings.s = normalizeSettings(Settings{
 		IPWhitelistEnabled: true,
-		IPWhitelist:        []string{"10.1.2.0/24", "::1"},
+		IPWhitelist:        []string{"10.1.2.0/24"},
 	})
 	appSettings.mu.Unlock()
 	t.Cleanup(func() {
@@ -112,6 +136,14 @@ func TestIPAccessMiddleware(t *testing.T) {
 	h.ServeHTTP(rr, allow)
 	if rr.Code != http.StatusNoContent {
 		t.Fatalf("allow status %d", rr.Code)
+	}
+
+	local := httptest.NewRequest(http.MethodGet, "/", nil)
+	local.RemoteAddr = "127.0.0.1:9"
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, local)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("localhost allow status %d", rr.Code)
 	}
 
 	v6 := httptest.NewRequest(http.MethodGet, "/rss", nil)
