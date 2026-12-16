@@ -2549,7 +2549,7 @@
       if (data.kokoroModelsDir && $("kokoroDir")) $("kokoroDir").textContent = data.kokoroModelsDir;
       if (data.piperRuntimeDir && $("piperRuntimeDir")) $("piperRuntimeDir").textContent = data.piperRuntimeDir;
       if (data.sherpaRuntimeDir && $("sherpaRuntimeDir")) $("sherpaRuntimeDir").textContent = data.sherpaRuntimeDir;
-      if (data.newsUrl) $("newsTtsUrl").value = data.newsUrl;
+      refreshNewsURLs();
 
       const piperEng = (data.engines || []).find((e) => e.id === "piper") || {};
       const sherpaEng = (data.engines || []).find((e) => e.id === "sherpa-kokoro") || {};
@@ -2904,6 +2904,11 @@
         refreshNewsURLs();
       });
     }
+    ["apiPrefix", "apiKey"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener("input", () => { refreshNewsURLs(); });
+    });
 
     function applyBootAutostart(st) {
       const box = $("bootAutostart");
@@ -3747,7 +3752,7 @@
           : "Install the engine and at least one language pack before using Local helper in news.";
       }
       if (data.venv) $("argosVenv").textContent = data.venv;
-      if (data.newsUrl) $("newsTranslateUrl").value = data.newsUrl;
+      refreshNewsURLs();
       syncArgosEngineBtn(data);
       renderLangPacks(data);
     }
