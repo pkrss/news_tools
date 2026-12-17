@@ -174,6 +174,7 @@
     }
     .log-line { display: block; }
     .log-line .ts { color: #5a6a7c; }
+    .log-line .ip { color: #9eb0c4; }
     .log-line .cat {
       display: inline-block;
       min-width: 4.2rem;
@@ -3638,7 +3639,8 @@
       }
       liveLogEl.innerHTML = rows.map((e) => {
         const lvl = escapeAttr(e.level || "info");
-        return `<span class="log-line level-${lvl}"><span class="ts">${escapeHtml(e.time)}</span> <span class="cat">${escapeHtml(e.category)}</span> ${escapeHtml(e.message)}</span>`;
+        const ip = e.ip ? `<span class="ip">${escapeHtml(e.ip)}</span> ` : "";
+        return `<span class="log-line level-${lvl}"><span class="ts">${escapeHtml(e.time)}</span> ${ip}<span class="cat">${escapeHtml(e.category)}</span> ${escapeHtml(e.message)}</span>`;
       }).join("\n");
       if (!logPaused) liveLogEl.scrollTop = liveLogEl.scrollHeight;
     }
@@ -3647,6 +3649,7 @@
       if (!e || !e.message) return;
       liveEntries.push({
         time: e.time || new Date().toLocaleTimeString(),
+        ip: e.ip || "",
         level: e.level || "info",
         category: e.category || "system",
         message: e.message,

@@ -39,15 +39,28 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-func prefixClientIP(ip, message string) string {
-	if ip == "" {
-		return message
+// clientLogIP is the address shown beside a log timestamp.
+// Nginx reverse proxy sends the original client in X-Real-IP.
+func clientLogIP(r *http.Request) string {
+	if r == nil {
+		return ""
 	}
-	return ip + " · " + message
+	ip := clientIP(r)
+	real := strings.TrimSpace(r.Header.Get("X-Real-IP"))
+	if i := strings.IndexAny(real, ","); i >= 0 {
+		real = strings.TrimSpace(real[:i])
+	}
+	if real == "" {
+		return ip
+	}
+	if ip == "" {
+		return "X-Real-IP: " + real
+	}
+	return ip + " X-Real-IP: " + real
 }
 
 func logClient(r *http.Request, level, category, message string) {
-	appLogs.Emit(level, category, prefixClientIP(clientIP(r), message))
+	appLogs.EmitIP(level, category, clientLogIP(r), message)
 }
 
 func requestIP(r *http.Request) net.IP {
@@ -243,7 +256,7 @@ func withIPAccess(next http.Handler) http.Handler {
 		if s.IPWhitelistEnabled {
 			mode = "whitelist"
 		}
-		appLogs.Emit("warn", "settings", "ip "+mode+" blocked "+shown+" "+r.Method+" "+r.URL.Path)
+		logClient(r, "warn", "settings", "ip "+mode+" blocked "+r.Method+" "+r.URL.Path)
 		writeJSON(w, http.StatusForbidden, map[string]any{
 			"error":   "ip_filtered",
 			"message": "client IP blocked by " + mode,
@@ -290,7 +303,7 @@ func (rl *rateLimiter) allow(r *http.Request) bool {
 func withRateLimit(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !appRate.allow(r) {
-			appLogs.Emit("warn", "settings", "rate limited "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
+			logClient(r, "warn", "settings", "rate limited "+r.Method+" "+r.URL.Path)
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{
 				"error":   "rate_limited",
 				"message": "Client request rate limit exceeded",
@@ -310,7 +323,7 @@ func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 				got = apiKeyFromBridgePath(r.URL.Path, key, "rsshub", "openbb")
 			}
 			if got == "" || got != key {
-				appLogs.Emit("warn", "settings", "apiKey rejected "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
+				logClient(r, "warn", "settings", "apiKey rejected "+r.Method+" "+r.URL.Path)
 				writeJSON(w, http.StatusUnauthorized, map[string]any{
 					"error":   "unauthorized",
 					"message": "missing or invalid apiKey",
@@ -376,7 +389,7 @@ func checkAdminAuth(w http.ResponseWriter, r *http.Request) bool {
 	if ok && user == s.AdminUser && pass == s.AdminPassword {
 		return true
 	}
-	appLogs.Emit("warn", "settings", "admin auth rejected "+clientIP(r)+" "+r.Method+" "+r.URL.Path)
+	logClient(r, "warn", "settings", "admin auth rejected "+r.Method+" "+r.URL.Path)
 	w.Header().Set("WWW-Authenticate", `Basic realm="pkrss-helper"`)
 	writeJSON(w, http.StatusUnauthorized, map[string]any{
 		"error":   "unauthorized",
@@ -440,7 +453,7 @@ func withServiceGate(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if !enabled {
-			appLogs.Emit("warn", "settings", name+" disabled "+clientIP(r)+" "+r.Method+" "+path)
+			logClient(r, "warn", "settings", name+" disabled "+r.Method+" "+path)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 				"error":   "service_disabled",
 				"message": name + " API is disabled",

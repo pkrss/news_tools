@@ -17,6 +17,7 @@ const logHubBufSize = 500
 
 type LogEntry struct {
 	Time     string `json:"time"`
+	IP       string `json:"ip,omitempty"`
 	Level    string `json:"level"`
 	Category string `json:"category"`
 	Message  string `json:"message"`
@@ -53,6 +54,14 @@ func newLogHub() *logHub {
 }
 
 func (h *logHub) Emit(level, category, message string) {
+	h.emit(level, category, "", message)
+}
+
+func (h *logHub) EmitIP(level, category, ip, message string) {
+	h.emit(level, category, strings.TrimSpace(ip), message)
+}
+
+func (h *logHub) emit(level, category, ip, message string) {
 	level = strings.TrimSpace(level)
 	if level == "" {
 		level = "info"
@@ -67,6 +76,7 @@ func (h *logHub) Emit(level, category, message string) {
 	}
 	entry := LogEntry{
 		Time:     time.Now().Format("01-02 15:04:05.000"),
+		IP:       ip,
 		Level:    level,
 		Category: category,
 		Message:  message,

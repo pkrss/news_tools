@@ -1148,7 +1148,7 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 	if req.Loop {
 		msg = "speak loop queued"
 	}
-	ip := clientIP(r)
+	ip := clientLogIP(r)
 	logClient(r, "info", "tts", msg+" · "+ttsPreview(req.Text))
 	go func() {
 		defer func() {
@@ -1161,7 +1161,7 @@ func handleSpeak(w http.ResponseWriter, r *http.Request) {
 		for {
 			if err := runSpeakOnce(req.Text, req.Lang, req.Voice, req.Rate, gen); err != nil {
 				if err.Error() != "stopped" {
-					appLogs.Emit("error", "tts", prefixClientIP(ip, "speak failed: "+err.Error()))
+					appLogs.EmitIP("error", "tts", ip, "speak failed: "+err.Error())
 					log.Printf("TTS speak error: %v", err)
 				}
 				return

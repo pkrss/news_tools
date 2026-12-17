@@ -129,10 +129,10 @@ func writeRSSBody(w http.ResponseWriter, statusCode int, contentType string, bod
 	}
 	if isCorsBlockServerStatus(statusCode) {
 		if appSettings.addCorsBlockServerError(host) {
-			appLogs.Emit("warn", "proxy", prefixClientIP(fromIP, "temp block server_error "+strconv.Itoa(statusCode)+": "+host))
+			appLogs.EmitIP("warn", "proxy", fromIP, "temp block server_error "+strconv.Itoa(statusCode)+": "+host)
 		}
 	}
-	appLogs.Emit("info", "proxy", prefixClientIP(fromIP, "RSS "+strconv.Itoa(statusCode)+" · "+strconv.Itoa(len(body))+" bytes · "+host))
+	appLogs.EmitIP("info", "proxy", fromIP, "RSS "+strconv.Itoa(statusCode)+" · "+strconv.Itoa(len(body))+" bytes · "+host)
 	if contentType != "" {
 		w.Header().Set("Content-Type", contentType)
 	} else {
@@ -157,7 +157,7 @@ func handleRSS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	host := parsed.Hostname()
-	ip := clientIP(r)
+	ip := clientLogIP(r)
 	s := appSettings.get()
 	if !s.corsHostAllowed(host) {
 		mode := "blacklist"
@@ -209,7 +209,7 @@ func (e *rssFetchError) Error() string {
 }
 
 // fetchRemoteRSS fetches a feed (Chrome CF path included). Used by /rss and auto-fetch.
-// fromIP is the client address for /rss; empty for background auto-fetch.
+// fromIP is the log address for /rss (connection IP, plus X-Real-IP when set); empty for background auto-fetch.
 func fetchRemoteRSS(ctx context.Context, rawURL, fromIP string) (status int, contentType string, body []byte, err error) {
 	parsed, err := url.ParseRequestURI(rawURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
@@ -219,7 +219,7 @@ func fetchRemoteRSS(ctx context.Context, rawURL, fromIP string) (status int, con
 	s := appSettings.get()
 	fetchInChrome := s.ChromeFetchAfterChallenge
 	emit := func(level, msg string) {
-		appLogs.Emit(level, "proxy", prefixClientIP(fromIP, msg))
+		appLogs.EmitIP(level, "proxy", fromIP, msg)
 	}
 
 	if fetchInChrome {
