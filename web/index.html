@@ -659,6 +659,15 @@
       margin-top: 1.25rem;
     }
     .demo-toolbar input { flex: 1; min-width: 12rem; }
+    #demoFullscreen {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.45rem;
+      width: 2.55rem;
+      flex: 0 0 auto;
+    }
+    #demoFullscreen svg { display: block; width: 1.15rem; height: 1.15rem; }
     .demo-frame-wrap {
       margin-top: 0.85rem;
       border: 1px solid var(--line);
@@ -1572,7 +1581,7 @@
 
     <div class="panel" id="panel-demo" role="tabpanel">
       <div class="demo-toolbar">
-        <button type="button" class="secondary" id="demoFullscreen">Fullscreen</button>
+        <button type="button" class="secondary" id="demoFullscreen" title="Fullscreen" aria-label="Fullscreen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
         <input type="text" id="demoUrl" spellcheck="false" value="https://news.pkrss.com/v2/" />
         <button type="button" id="demoOk">OK</button>
       </div>
