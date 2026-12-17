@@ -37,11 +37,10 @@
     }
 
     .wrap {
-      max-width: 760px;
-      margin: 0 auto;
-      padding: 2.5rem 1.25rem 4rem;
+      width: 100%;
+      margin: 0;
+      padding: 1.5rem 1.5rem 3rem;
     }
-    .wrap.wide { max-width: 960px; }
 
     header {
       display: flex;
@@ -3550,7 +3549,6 @@
     $("stopBtn").addEventListener("click", () => { stopPlayback(); });
 
     // —— Tabs ——
-    const wrap = $("wrap");
     let demoLoaded = false;
     document.querySelectorAll(".tabs [data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -3563,7 +3561,6 @@
         document.querySelectorAll(".panel").forEach((p) => {
           p.classList.toggle("active", p.id === "panel-" + tab);
         });
-        wrap.classList.toggle("wide", tab === "logs" || tab === "demo");
         if (tab === "demo" && !demoLoaded) {
           demoLoaded = true;
           loadDemoUrl();
