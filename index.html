@@ -3,12 +3,228 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PKRSS Local Helper</title>
-  <link rel="canonical" href="web/index.html" />
-  <meta http-equiv="refresh" content="0; url=web/index.html" />
-  <script>location.replace("web/index.html");</script>
+  <title>news_tools — PKRSS Local Helper</title>
+  <meta name="description" content="Local helper for news.pkrss.com/v2: CORS proxy, system TTS, offline Argos translate, OpenBB and RSSHub bridges." />
+  <link rel="icon" href="favicon.ico" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg0: #0f1419;
+      --bg1: #1a222d;
+      --bg2: #243040;
+      --ink: #e8eef4;
+      --muted: #8b9aab;
+      --line: #2e3c4d;
+      --accent: #3d9cf0;
+      --ok: #3ecf8e;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: "DM Sans", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #1c3a5c 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #163028 0%, transparent 50%),
+        linear-gradient(165deg, var(--bg0), #121820 60%, #0c1016);
+      line-height: 1.55;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 3.5rem;
+    }
+    header h1 {
+      margin: 0;
+      font-size: clamp(1.75rem, 4vw, 2.25rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    header .tag {
+      display: inline-block;
+      margin-top: 0.55rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    header p {
+      margin: 0.85rem 0 0;
+      color: var(--muted);
+      max-width: 42rem;
+      font-size: 1.05rem;
+    }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      margin-top: 1.35rem;
+    }
+    .links a {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.55rem 1rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .links a.primary {
+      background: var(--accent);
+      color: #0a121c;
+    }
+    .links a.primary:hover { background: #5eb0f7; }
+    .links a.ghost {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .links a.ghost:hover {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--bg2) 60%, transparent);
+    }
+    section {
+      margin-top: 2.5rem;
+    }
+    section h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    section > p {
+      margin: 0 0 1rem;
+      color: var(--muted);
+      max-width: 40rem;
+    }
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 0.75rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .features li {
+      padding: 0.9rem 1rem;
+      background: color-mix(in srgb, var(--bg1) 80%, transparent);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .features strong {
+      display: block;
+      margin-bottom: 0.25rem;
+      font-size: 0.95rem;
+    }
+    .features span {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .run {
+      margin: 0;
+      padding: 1rem 1.1rem;
+      background: var(--bg1);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    .run code {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.88rem;
+      color: var(--ok);
+    }
+    .demo-frame {
+      width: 100%;
+      height: min(78vh, 820px);
+      min-height: 480px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--bg0);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+    .demo-note {
+      margin: 0.65rem 0 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .demo-note a { color: var(--accent); }
+    footer {
+      margin-top: 2.75rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    footer a { color: var(--accent); }
+  </style>
 </head>
 <body>
-  <p><a href="web/index.html">PKRSS Local Helper</a></p>
+  <div class="wrap">
+    <header>
+      <h1>news_tools</h1>
+      <div class="tag">PKRSS Local Helper</div>
+      <p>
+        Local companion for
+        <a href="https://news.pkrss.com/v2/" style="color:var(--accent)">news.pkrss.com/v2</a>.
+        Listens on <code style="font-family:JetBrains Mono,monospace;font-size:0.9em">0.0.0.0:18080</code>
+        so the RSS reader can proxy feeds (CORS), synthesize TTS, speak via the system engine,
+        and translate offline with Argos.
+      </p>
+      <div class="links">
+        <a class="primary" href="https://github.com/pkrss/news_tools">GitHub</a>
+        <a class="ghost" href="https://news.pkrss.com/v2/">Open news.pkrss</a>
+      </div>
+    </header>
+
+    <section>
+      <h2>What it does</h2>
+      <ul class="features">
+        <li><strong>RSS proxy</strong><span>Fetch remote feeds; optional Cloudflare challenge via Chrome</span></li>
+        <li><strong>TTS</strong><span>WAV over the network + local system speak (espeak / say / Windows)</span></li>
+        <li><strong>Translate</strong><span>Offline Argos packs managed from the control panel</span></li>
+        <li><strong>Extensions</strong><span>Optional OpenBB and RSSHub bridges</span></li>
+        <li><strong>Lyrics</strong><span>Desktop karaoke overlay for speak progress</span></li>
+        <li><strong>Control UI</strong><span>Basic, TTS, Translate, Network, Logs — served at <code>/</code></span></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Run</h2>
+      <p>Needs Go 1.22+. Chrome/Chromium recommended for human verification.</p>
+      <pre class="run"><code>go run .</code></pre>
+      <p style="margin-top:0.75rem;color:var(--muted);font-size:0.9rem">
+        Control panel opens at <code style="font-family:JetBrains Mono,monospace;font-size:0.88em">http://127.0.0.1:18080/</code>
+      </p>
+    </section>
+
+    <section>
+      <h2>Control panel preview</h2>
+      <p>Static snapshot of the embedded UI (APIs need the local helper running).</p>
+      <iframe
+        class="demo-frame"
+        src="web/index.html"
+        title="PKRSS Local Helper control panel"
+        loading="lazy"
+      ></iframe>
+      <p class="demo-note">
+        Full page:
+        <a href="web/index.html">web/index.html</a>
+      </p>
+    </section>
+
+    <footer>
+      MIT ·
+      <a href="https://github.com/pkrss/news_tools">pkrss/news_tools</a>
+      · docs site for
+      <a href="https://news-tools.pkrss.com">news-tools.pkrss.com</a>
+    </footer>
+  </div>
 </body>
 </html>
