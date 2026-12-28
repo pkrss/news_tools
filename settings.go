@@ -31,13 +31,18 @@ type Settings struct {
 	IPBlacklist                 []string        `json:"ipBlacklist"`
 	IPWhitelist                 []string        `json:"ipWhitelist"`
 	CorsEnabled                 bool            `json:"corsEnabled"`
+	CorsAPIKeyEnabled           bool            `json:"corsApiKeyEnabled"`
 	TranslateEnabled            bool            `json:"translateEnabled"`
+	TranslateAPIKeyEnabled      bool            `json:"translateApiKeyEnabled"`
 	TTSEnabled                  bool            `json:"ttsEnabled"`
+	TTSAPIKeyEnabled            bool            `json:"ttsApiKeyEnabled"`
 	OpenBBEnabled               bool            `json:"openbbEnabled"`
+	OpenBBAPIKeyEnabled         bool            `json:"openbbApiKeyEnabled"`
 	OpenBBAPIURL                string          `json:"openbbApiUrl"`
 	OpenBBAutostart             bool            `json:"openbbAutostart"`
 	OpenBBAutostop              bool            `json:"openbbAutostop"`
 	RSSHubEnabled               bool            `json:"rsshubEnabled"`
+	RSSHubAPIKeyEnabled         bool            `json:"rsshubApiKeyEnabled"`
 	RSSHubAPIURL                string          `json:"rsshubApiUrl"`
 	RSSHubAutostart             bool            `json:"rsshubAutostart"`
 	RSSHubAutostop              bool            `json:"rsshubAutostop"`
@@ -123,13 +128,18 @@ func defaultSettings() Settings {
 		IPBlacklist:                 nil,
 		IPWhitelist:                 nil,
 		CorsEnabled:                 true,
+		CorsAPIKeyEnabled:           true,
 		TranslateEnabled:            true,
+		TranslateAPIKeyEnabled:      true,
 		TTSEnabled:                  true,
+		TTSAPIKeyEnabled:            true,
 		OpenBBEnabled:               false,
+		OpenBBAPIKeyEnabled:         true,
 		OpenBBAPIURL:                defaultOpenBBAPIURL,
 		OpenBBAutostart:             false,
 		OpenBBAutostop:              false,
 		RSSHubEnabled:               false,
+		RSSHubAPIKeyEnabled:         true,
 		RSSHubAPIURL:                defaultRSSHubAPIURL,
 		RSSHubAutostart:             false,
 		RSSHubAutostop:              false,
@@ -590,6 +600,10 @@ func newSettingsStore() *settingsStore {
 			s.CorsEnabled = true
 			dirty = true
 		}
+		if _, has := raw["corsApiKeyEnabled"]; !has {
+			s.CorsAPIKeyEnabled = true
+			dirty = true
+		}
 		if _, has := raw["autoFetchRecordAPI"]; !has {
 			s.AutoFetchRecordAPI = true
 			dirty = true
@@ -618,12 +632,24 @@ func newSettingsStore() *settingsStore {
 			s.TranslateEnabled = true
 			dirty = true
 		}
+		if _, has := raw["translateApiKeyEnabled"]; !has {
+			s.TranslateAPIKeyEnabled = true
+			dirty = true
+		}
 		if _, has := raw["ttsEnabled"]; !has {
 			s.TTSEnabled = true
 			dirty = true
 		}
+		if _, has := raw["ttsApiKeyEnabled"]; !has {
+			s.TTSAPIKeyEnabled = true
+			dirty = true
+		}
 		if _, has := raw["openbbEnabled"]; !has {
 			s.OpenBBEnabled = false
+			dirty = true
+		}
+		if _, has := raw["openbbApiKeyEnabled"]; !has {
+			s.OpenBBAPIKeyEnabled = true
 			dirty = true
 		}
 		if _, has := raw["openbbApiUrl"]; !has {
@@ -632,6 +658,10 @@ func newSettingsStore() *settingsStore {
 		}
 		if _, has := raw["rsshubEnabled"]; !has {
 			s.RSSHubEnabled = false
+			dirty = true
+		}
+		if _, has := raw["rsshubApiKeyEnabled"]; !has {
+			s.RSSHubAPIKeyEnabled = true
 			dirty = true
 		}
 		if _, has := raw["rsshubApiUrl"]; !has {
@@ -789,13 +819,18 @@ func (s Settings) summary() string {
 		"adminAuth=" + strconv.FormatBool(s.adminAuthEnabled()),
 		s.ipFilterSummary(),
 		"corsEnabled=" + strconv.FormatBool(s.CorsEnabled),
+		"corsApiKey=" + strconv.FormatBool(s.CorsAPIKeyEnabled),
 		"translateEnabled=" + strconv.FormatBool(s.TranslateEnabled),
+		"translateApiKey=" + strconv.FormatBool(s.TranslateAPIKeyEnabled),
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
+		"ttsApiKey=" + strconv.FormatBool(s.TTSAPIKeyEnabled),
 		"openbbEnabled=" + strconv.FormatBool(s.OpenBBEnabled),
+		"openbbApiKey=" + strconv.FormatBool(s.OpenBBAPIKeyEnabled),
 		"openbbApiUrl=" + s.OpenBBAPIURL,
 		"openbbAutostart=" + strconv.FormatBool(s.OpenBBAutostart),
 		"openbbAutostop=" + strconv.FormatBool(s.OpenBBAutostop),
 		"rsshubEnabled=" + strconv.FormatBool(s.RSSHubEnabled),
+		"rsshubApiKey=" + strconv.FormatBool(s.RSSHubAPIKeyEnabled),
 		"rsshubApiUrl=" + s.RSSHubAPIURL,
 		"rsshubAutostart=" + strconv.FormatBool(s.RSSHubAutostart),
 		"rsshubAutostop=" + strconv.FormatBool(s.RSSHubAutostop),
@@ -888,12 +923,30 @@ func publicAPIBase() string {
 	return base
 }
 
+// apiKeyAllowedForPath reports whether the service at path accepts/requires apiKey.
+func (s Settings) apiKeyAllowedForPath(path string) bool {
+	switch {
+	case path == "/rss" || strings.HasPrefix(path, "/rss/"):
+		return s.CorsAPIKeyEnabled
+	case path == "/translate" || strings.HasPrefix(path, "/translate/"):
+		return s.TranslateAPIKeyEnabled
+	case path == "/tts" || strings.HasPrefix(path, "/tts/"):
+		return s.TTSAPIKeyEnabled
+	case path == "/openbb" || strings.HasPrefix(path, "/openbb/"):
+		return s.OpenBBAPIKeyEnabled
+	case path == "/rsshub" || strings.HasPrefix(path, "/rsshub/"):
+		return s.RSSHubAPIKeyEnabled
+	default:
+		return true
+	}
+}
+
 // newsEndpointURL builds a news-facing URL with optional apiKey query.
 func newsEndpointURL(path, query string) string {
 	base := publicAPIBase() + path
 	s := appSettings.get()
 	q := query
-	if s.APIKey != "" {
+	if s.APIKey != "" && s.apiKeyAllowedForPath(path) {
 		ak := "apiKey=" + url.QueryEscape(s.APIKey)
 		if q != "" {
 			q = ak + "&" + q

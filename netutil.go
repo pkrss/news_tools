@@ -316,8 +316,9 @@ func withRateLimit(next http.HandlerFunc) http.HandlerFunc {
 
 func withAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		key := strings.TrimSpace(appSettings.get().APIKey)
-		if key != "" {
+		s := appSettings.get()
+		key := strings.TrimSpace(s.APIKey)
+		if key != "" && s.apiKeyAllowedForPath(r.URL.Path) {
 			got := strings.TrimSpace(r.URL.Query().Get("apiKey"))
 			if got == "" {
 				got = apiKeyFromBridgePath(r.URL.Path, key, "rsshub", "openbb")
@@ -354,7 +355,7 @@ func apiKeyFromBridgePath(path, key string, bridges ...string) string {
 	return ""
 }
 
-// stripBridgeAPIKeyPath removes /{apiKey} (or empty-key placeholder) after a bridge root.
+// stripBridgeAPIKeyPath removes /{apiKey} or the empty-key placeholder after a bridge root.
 func stripBridgeAPIKeyPath(path, key string) string {
 	if path == "" || path == "/" {
 		return path
@@ -366,8 +367,8 @@ func stripBridgeAPIKeyPath(path, key string) string {
 			if path == "" {
 				path = "/"
 			}
+			return path
 		}
-		return path
 	}
 	rest := strings.TrimPrefix(path, "/")
 	seg, after, cut := strings.Cut(rest, "/")

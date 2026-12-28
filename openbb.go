@@ -230,7 +230,7 @@ func handleOpenBBStatus(w http.ResponseWriter, r *http.Request) {
 	base := openbbUpstreamBase()
 	s := appSettings.get()
 	sampleBase := publicAPIBase() + "/openbb/"
-	if s.APIKey != "" {
+	if s.APIKey != "" && s.OpenBBAPIKeyEnabled {
 		sampleBase += url.PathEscape(s.APIKey) + "/"
 	} else {
 		sampleBase += "_/"

@@ -161,3 +161,5 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/lyrics-overlay.html` | GET | Transparent karaoke overlay (Chrome `--app` window) |
 
 **Basic → Security → Allowed domains** restricts browser cross-origin requests when enabled (off by default). List one domain per line; `pkrss.com` allows `pkrss.com` and any `*.pkrss.com`. Requests without an `Origin` header and same-origin requests stay allowed. Disallowed origins get `403` (`origin_forbidden`).
+
+Each CORS / Translate / TTS / OpenBB / RSSHub tab has an **Allow API Key** switch below its enable switch (default on). It can only be changed while that service is enabled. When off, the news URL omits `apiKey` (bridge URLs use `_`) and requests to that service skip `apiKey` validation.

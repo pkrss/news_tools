@@ -56,7 +56,7 @@ func handleRSSHubStatus(w http.ResponseWriter, r *http.Request) {
 	base := rsshubUpstreamBase()
 	s := appSettings.get()
 	sampleBase := publicAPIBase() + "/rsshub/"
-	if s.APIKey != "" {
+	if s.APIKey != "" && s.RSSHubAPIKeyEnabled {
 		sampleBase += url.PathEscape(s.APIKey) + "/"
 	} else {
 		sampleBase += "_/"

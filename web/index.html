@@ -630,8 +630,10 @@
       line-height: 1.45;
     }
     .cap-hint[hidden] { display: none !important; }
-    .row.is-cap-disabled { opacity: 0.55; }
-    .row.is-cap-disabled .switch { pointer-events: none; }
+    .row.is-cap-disabled,
+    .row.is-disabled { opacity: 0.55; }
+    .row.is-cap-disabled .switch,
+    .row.is-disabled .switch { pointer-events: none; }
     #autoFetchRest.is-disabled {
       opacity: 0.55;
       pointer-events: none;
@@ -727,6 +729,16 @@
         </div>
         <label class="switch" title="Enable TTS API">
           <input type="checkbox" id="ttsEnabled" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="ttsApiKeyEnabled">Allow API Key</label>
+          <span class="desc">Default on. Off removes <code>apiKey</code> from the news URL and clients do not need to send it.</span>
+        </div>
+        <label class="switch" title="Require API key for TTS">
+          <input type="checkbox" id="ttsApiKeyEnabled" checked />
           <span></span>
         </label>
       </div>
@@ -866,6 +878,16 @@
         </div>
         <label class="switch" title="Enable Translate API">
           <input type="checkbox" id="translateEnabled" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="translateApiKeyEnabled">Allow API Key</label>
+          <span class="desc">Default on. Off removes <code>apiKey</code> from the news URL and clients do not need to send it.</span>
+        </div>
+        <label class="switch" title="Require API key for Translate">
+          <input type="checkbox" id="translateApiKeyEnabled" checked />
           <span></span>
         </label>
       </div>
@@ -1070,6 +1092,16 @@
         </div>
         <label class="switch" title="Enable CORS API">
           <input type="checkbox" id="corsEnabled" checked />
+          <span></span>
+        </label>
+      </div>
+      <div class="row" style="margin-bottom:0.85rem">
+        <div>
+          <label for="corsApiKeyEnabled">Allow API Key</label>
+          <span class="desc">Default on. Off removes <code>apiKey</code> from the news URL and clients do not need to send it.</span>
+        </div>
+        <label class="switch" title="Require API key for CORS">
+          <input type="checkbox" id="corsApiKeyEnabled" checked />
           <span></span>
         </label>
       </div>
@@ -1329,6 +1361,16 @@
           <span></span>
         </label>
       </div>
+      <div class="row is-disabled" style="margin-bottom:0.85rem">
+        <div>
+          <label for="openbbApiKeyEnabled">Allow API Key</label>
+          <span class="desc">Default on. Off removes the key segment from the news base URL and clients do not need to send it.</span>
+        </div>
+        <label class="switch" title="Require API key for OpenBB">
+          <input type="checkbox" id="openbbApiKeyEnabled" checked disabled />
+          <span></span>
+        </label>
+      </div>
       <div class="url-box" style="margin-top:0.75rem">
         <input type="text" id="newsOpenbbRssUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/openbb/_/" />
         <button type="button" class="secondary" id="copyOpenbbRssUrl">Copy</button>
@@ -1453,6 +1495,16 @@
         </div>
         <label class="switch" title="Enable RSSHub bridge">
           <input type="checkbox" id="rsshubEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="row is-disabled" style="margin-bottom:0.85rem">
+        <div>
+          <label for="rsshubApiKeyEnabled">Allow API Key</label>
+          <span class="desc">Default on. Off removes the key segment from the news base URL and clients do not need to send it.</span>
+        </div>
+        <label class="switch" title="Require API key for RSSHub">
+          <input type="checkbox" id="rsshubApiKeyEnabled" checked disabled />
           <span></span>
         </label>
       </div>
@@ -1885,14 +1937,19 @@
       const key = String(s && s.apiKey != null ? s.apiKey : ($("apiKey").value || "")).trim();
       const root = selectedApiBase().replace(/\/+$/, "");
       const base = root + (prefix ? "/" + prefix : "");
-      const ak = key ? "apiKey=" + encodeURIComponent(key) + "&" : "";
-      if ($("newsTtsUrl")) $("newsTtsUrl").value = base + "/tts?" + ak + "text={text}&lang={lang}";
-      if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + ak + "q={text}&tl={target}";
-      if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + ak + "url=${encodeURIComponent(url)}";
+      const allowKey = (id, field) => {
+        if (s && typeof s[field] === "boolean") return s[field];
+        return !!($(id) && $(id).checked);
+      };
+      const akFor = (id, field) => (key && allowKey(id, field) ? "apiKey=" + encodeURIComponent(key) + "&" : "");
+      const pathKeyFor = (id, field) => (key && allowKey(id, field) ? encodeURIComponent(key) : "_");
+      if ($("newsTtsUrl")) $("newsTtsUrl").value = base + "/tts?" + akFor("ttsApiKeyEnabled", "ttsApiKeyEnabled") + "text={text}&lang={lang}";
+      if ($("newsTranslateUrl")) $("newsTranslateUrl").value = base + "/translate?" + akFor("translateApiKeyEnabled", "translateApiKeyEnabled") + "q={text}&tl={target}";
+      if ($("newsCorsUrl")) $("newsCorsUrl").value = base + "/rss?" + akFor("corsApiKeyEnabled", "corsApiKeyEnabled") + "url=${encodeURIComponent(url)}";
       if ($("newsLyricsUrl")) $("newsLyricsUrl").value = base + "/lyrics";
       refreshOpenbbSampleURL(s);
       if ($("newsRsshubSampleUrl")) {
-        $("newsRsshubSampleUrl").value = base + "/rsshub/" + (key ? encodeURIComponent(key) : "_") + "/";
+        $("newsRsshubSampleUrl").value = base + "/rsshub/" + pathKeyFor("rsshubApiKeyEnabled", "rsshubApiKeyEnabled") + "/";
       }
     }
 
@@ -1910,7 +1967,10 @@
       const el = $("newsOpenbbRssUrl");
       if (!el) return;
       const key = String(s && s.apiKey != null ? s.apiKey : ($("apiKey") && $("apiKey").value || "")).trim();
-      el.value = openbbApiBase(s) + "/openbb/" + (key ? encodeURIComponent(key) : "_") + "/";
+      const allowKey = s && typeof s.openbbApiKeyEnabled === "boolean"
+        ? s.openbbApiKeyEnabled
+        : !!($("openbbApiKeyEnabled") && $("openbbApiKeyEnabled").checked);
+      el.value = openbbApiBase(s) + "/openbb/" + (key && allowKey ? encodeURIComponent(key) : "_") + "/";
     }
 
     function syncOpenbbProviderFields() {
@@ -2100,13 +2160,18 @@
       if (typeof s.corsAllowedDomainsEnabled === "boolean") $("corsAllowedDomainsEnabled").checked = s.corsAllowedDomainsEnabled;
       if (Array.isArray(s.corsAllowedDomains)) $("corsAllowedDomains").value = formatHostList(s.corsAllowedDomains);
       if (typeof s.corsEnabled === "boolean") $("corsEnabled").checked = s.corsEnabled;
+      if (typeof s.corsApiKeyEnabled === "boolean") $("corsApiKeyEnabled").checked = s.corsApiKeyEnabled;
       if (typeof s.translateEnabled === "boolean") $("translateEnabled").checked = s.translateEnabled;
+      if (typeof s.translateApiKeyEnabled === "boolean") $("translateApiKeyEnabled").checked = s.translateApiKeyEnabled;
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
+      if (typeof s.ttsApiKeyEnabled === "boolean") $("ttsApiKeyEnabled").checked = s.ttsApiKeyEnabled;
       if (typeof s.openbbEnabled === "boolean") $("openbbEnabled").checked = s.openbbEnabled;
+      if (typeof s.openbbApiKeyEnabled === "boolean") $("openbbApiKeyEnabled").checked = s.openbbApiKeyEnabled;
       if (typeof s.openbbApiUrl === "string" && $("openbbApiUrl")) $("openbbApiUrl").value = s.openbbApiUrl;
       if (typeof s.openbbAutostart === "boolean" && $("openbbAutostart")) $("openbbAutostart").checked = s.openbbAutostart;
       if (typeof s.openbbAutostop === "boolean" && $("openbbAutostop")) $("openbbAutostop").checked = s.openbbAutostop;
       if (typeof s.rsshubEnabled === "boolean" && $("rsshubEnabled")) $("rsshubEnabled").checked = s.rsshubEnabled;
+      if (typeof s.rsshubApiKeyEnabled === "boolean" && $("rsshubApiKeyEnabled")) $("rsshubApiKeyEnabled").checked = s.rsshubApiKeyEnabled;
       if (typeof s.rsshubApiUrl === "string" && $("rsshubApiUrl")) $("rsshubApiUrl").value = s.rsshubApiUrl;
       if (typeof s.rsshubAutostart === "boolean" && $("rsshubAutostart")) $("rsshubAutostart").checked = s.rsshubAutostart;
       if (typeof s.rsshubAutostop === "boolean" && $("rsshubAutostop")) $("rsshubAutostop").checked = s.rsshubAutostop;
@@ -2160,6 +2225,7 @@
       syncIPAccessFields();
       syncNetworkFields();
       syncAutoFetchFields();
+      syncServiceApiKeyFields();
       refreshTempBlockLists();
       refreshNewsURLs(s);
       loadAutoFetchFeeds().catch(() => {});
@@ -2264,13 +2330,18 @@
         corsAllowedDomainsEnabled: !!$("corsAllowedDomainsEnabled").checked,
         corsAllowedDomains: parseHostList($("corsAllowedDomains").value),
         corsEnabled: !!$("corsEnabled").checked,
+        corsApiKeyEnabled: !!$("corsApiKeyEnabled").checked,
         translateEnabled: !!$("translateEnabled").checked,
+        translateApiKeyEnabled: !!$("translateApiKeyEnabled").checked,
         ttsEnabled: !!$("ttsEnabled").checked,
+        ttsApiKeyEnabled: !!$("ttsApiKeyEnabled").checked,
         openbbEnabled: !!$("openbbEnabled").checked,
+        openbbApiKeyEnabled: !!$("openbbApiKeyEnabled").checked,
         openbbApiUrl: ($("openbbApiUrl") && $("openbbApiUrl").value || "").trim(),
         openbbAutostart: !!($("openbbAutostart") && $("openbbAutostart").checked),
         openbbAutostop: !!($("openbbAutostart") && $("openbbAutostart").checked && $("openbbAutostop") && $("openbbAutostop").checked),
         rsshubEnabled: !!($("rsshubEnabled") && $("rsshubEnabled").checked),
+        rsshubApiKeyEnabled: !!($("rsshubApiKeyEnabled") && $("rsshubApiKeyEnabled").checked),
         rsshubApiUrl: ($("rsshubApiUrl") && $("rsshubApiUrl").value || "").trim(),
         rsshubAutostart: !!($("rsshubAutostart") && $("rsshubAutostart").checked),
         rsshubAutostop: !!($("rsshubAutostart") && $("rsshubAutostart").checked && $("rsshubAutostop") && $("rsshubAutostop").checked),
@@ -2397,6 +2468,25 @@
       $("rateLimitPerMinute").disabled = !rateOn;
       const proxyOn = !!$("proxyEnabled").checked;
       $("proxyURL").disabled = !proxyOn;
+    }
+
+    function syncServiceApiKeyFields() {
+      const pairs = [
+        ["corsApiKeyEnabled", "corsEnabled"],
+        ["translateApiKeyEnabled", "translateEnabled"],
+        ["ttsApiKeyEnabled", "ttsEnabled"],
+        ["openbbApiKeyEnabled", "openbbEnabled"],
+        ["rsshubApiKeyEnabled", "rsshubEnabled"],
+      ];
+      pairs.forEach(([keyId, enabledId]) => {
+        const keyEl = $(keyId);
+        const enabledEl = $(enabledId);
+        if (!keyEl || !enabledEl) return;
+        const disabled = !enabledEl.checked;
+        keyEl.disabled = disabled;
+        const row = keyEl.closest(".row");
+        if (row) row.classList.toggle("is-disabled", disabled);
+      });
     }
 
     async function loadSettings() {
@@ -3065,9 +3155,12 @@
         log("Boot autostart failed: " + e.message);
       });
     });
-    $("corsEnabled").addEventListener("change", saveSettings);
-    $("translateEnabled").addEventListener("change", saveSettings);
-    $("ttsEnabled").addEventListener("change", saveSettings);
+    $("corsEnabled").addEventListener("change", () => { syncServiceApiKeyFields(); saveSettings(); });
+    $("corsApiKeyEnabled").addEventListener("change", saveSettings);
+    $("translateEnabled").addEventListener("change", () => { syncServiceApiKeyFields(); saveSettings(); });
+    $("translateApiKeyEnabled").addEventListener("change", saveSettings);
+    $("ttsEnabled").addEventListener("change", () => { syncServiceApiKeyFields(); saveSettings(); });
+    $("ttsApiKeyEnabled").addEventListener("change", saveSettings);
     function bridgeManageIds(kind) {
       return kind === "openbb"
         ? {
@@ -3188,7 +3281,8 @@
       if ($("rsshubAutoUpdateDaysRow")) $("rsshubAutoUpdateDaysRow").hidden = !on;
     }
 
-    $("openbbEnabled")?.addEventListener("change", saveSettings);
+    $("openbbEnabled")?.addEventListener("change", () => { syncServiceApiKeyFields(); saveSettings(); });
+    $("openbbApiKeyEnabled")?.addEventListener("change", saveSettings);
     $("openbbApiUrl")?.addEventListener("change", saveSettings);
     $("openbbAutostart")?.addEventListener("change", () => { syncBridgeAutostopRows(); saveSettings(); });
     $("openbbAutostop")?.addEventListener("change", saveSettings);
@@ -3253,7 +3347,8 @@
         if (btn) btn.disabled = false;
       }
     });
-    $("rsshubEnabled")?.addEventListener("change", saveSettings);
+    $("rsshubEnabled")?.addEventListener("change", () => { syncServiceApiKeyFields(); saveSettings(); });
+    $("rsshubApiKeyEnabled")?.addEventListener("change", saveSettings);
     $("rsshubApiUrl")?.addEventListener("change", saveSettings);
     $("rsshubAutostart")?.addEventListener("change", () => { syncBridgeAutostopRows(); saveSettings(); });
     $("rsshubAutostop")?.addEventListener("change", saveSettings);
