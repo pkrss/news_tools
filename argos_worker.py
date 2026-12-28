@@ -271,7 +271,49 @@ def is_hash_garbage(text: str, original: str = "") -> bool:
     return False
 
 
+_argos_patched = False
+_SBD_RE = re.compile(r"(?<=[.!?。！？；;])\s*")
+
+
+def _fallback_sentences(text: str) -> list[str]:
+    parts = [s for s in _SBD_RE.split(str(text or "")) if s]
+    return parts or [str(text or "")]
+
+
+def _prepare_argos() -> None:
+    global _argos_patched
+    if _argos_patched:
+        return
+    _argos_patched = True
+    try:
+        import stanza
+    except Exception:
+        return
+    orig = stanza.Pipeline
+
+    def pipeline(*args, **kwargs):
+        kwargs.setdefault("download_method", "NONE")
+        return orig(*args, **kwargs)
+
+    stanza.Pipeline = pipeline
+    try:
+        from argostranslate import sbd
+
+        orig_split = sbd.StanzaSentencizer.split_sentences
+
+        def split_sentences(self, text):
+            try:
+                return orig_split(self, text)
+            except Exception:
+                return _fallback_sentences(text)
+
+        sbd.StanzaSentencizer.split_sentences = split_sentences
+    except Exception:
+        pass
+
+
 def get_model(from_code: str, to_code: str):
+    _prepare_argos()
     import argostranslate.translate as tr
 
     key = f"{from_code}->{to_code}"
