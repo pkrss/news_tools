@@ -4021,7 +4021,7 @@
       btn.disabled = !add.length && !remove.length;
     }
 
-    function setPackChecks(predicate) {
+    function setLangPackChecks(predicate) {
       document.querySelectorAll('#trPackageList input[type="checkbox"]').forEach((cb) => {
         cb.checked = !!predicate(cb.value);
       });
@@ -4136,10 +4136,10 @@
     $("packSearch").addEventListener("input", filterLangPacks);
     $("packCommonBtn").addEventListener("click", () => {
       const common = new Set(COMMON_PACK_IDS);
-      setPackChecks((id) => common.has(id));
+      setLangPackChecks((id) => common.has(id));
     });
-    $("packSelectAllBtn").addEventListener("click", () => setPackChecks(() => true));
-    $("packClearBtn").addEventListener("click", () => setPackChecks(() => false));
+    $("packSelectAllBtn").addEventListener("click", () => setLangPackChecks(() => true));
+    $("packClearBtn").addEventListener("click", () => setLangPackChecks(() => false));
     $("packConfirmBtn").addEventListener("click", async () => {
       const btn = $("packConfirmBtn");
       const { add, remove } = packDiff();
