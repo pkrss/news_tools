@@ -615,7 +615,7 @@
     }
     #langPacksSection.is-disabled,
     #piperPacksSection.is-disabled,
-    #kokoroPacksSection.is-disabled {
+    #sherpaPacksSection.is-disabled {
       opacity: 0.55;
       pointer-events: none;
     }
@@ -644,9 +644,9 @@
     }
     #packChangeHint:empty,
     #piperPackHint:empty,
-    #kokoroPackHint:empty { display: none; }
+    #sherpaPackHint:empty { display: none; }
     .pack-item.is-hidden { display: none; }
-    #packSearch, #piperPackSearch, #kokoroPackSearch { margin-bottom: 0.75rem; }
+    #packSearch, #piperPackSearch, #sherpaPackSearch { margin-bottom: 0.75rem; }
     .url-box {
       display: flex;
       gap: 0.5rem;
@@ -735,15 +735,15 @@
       <div class="row" style="margin-bottom:0.85rem">
         <div>
           <label for="ttsApiKeyEnabled">Allow API Key</label>
-          <span class="desc">Default on. Off removes <code>apiKey</code> from the news URL and clients do not need to send it.</span>
+          <span class="desc">Default off. On adds <code>apiKey</code> to the news URL and clients must send it.</span>
         </div>
         <label class="switch" title="Require API key for TTS">
-          <input type="checkbox" id="ttsApiKeyEnabled" checked />
+          <input type="checkbox" id="ttsApiKeyEnabled" />
           <span></span>
         </label>
       </div>
       <div class="url-box">
-        <input type="text" id="newsTtsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/tts?text={text}&lang={lang}" />
+        <input type="text" id="newsTtsUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/tts?text={text}&lang={lang}" />
         <button type="button" class="secondary" id="copyNewsUrl">Copy</button>
       </div>
     </details>
@@ -798,7 +798,7 @@
 
     <details class="fold" open>
       <summary>TTS engines</summary>
-      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG or Piper). Use Install for Piper and Sherpa-onnx; Delete only removes helper-managed installs.</p>
+      <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG, Piper, or Sherpa-onnx). Use Install for Piper and Sherpa-onnx; Delete only removes helper-managed installs.</p>
       <div class="engine-list" id="engineList"></div>
       <p class="hint" id="audioEngineHint"></p>
       <div class="actions">
@@ -807,7 +807,7 @@
         <button type="button" class="secondary" id="refreshEngines">Refresh engines</button>
       </div>
       <p class="hint" style="margin-top:0.75rem">Piper runtime: <code id="piperRuntimeDir">~/.local/share/pkrss-helper/piper-runtime</code></p>
-      <p class="hint">Sherpa runtime: <code id="sherpaRuntimeDir">~/.local/share/pkrss-helper/sherpa-runtime</code></p>
+      <p class="hint">Sherpa Python venv: <code id="sherpaRuntimeDir">~/.local/share/pkrss-helper/sherpa-venv</code></p>
     </details>
 
     <details class="fold" open id="winSpeechFold" hidden>
@@ -850,21 +850,21 @@
       </div>
     </details>
 
-    <details class="fold" open id="kokoroPacksSection">
-      <summary>Kokoro models</summary>
-      <p class="hint">Select Kokoro packs for <code id="kokoroDir">~/.local/share/pkrss-helper/kokoro</code> after installing Sherpa-onnx. Confirm installs new checks and removes unchecked models.</p>
+    <details class="fold" open id="sherpaPacksSection">
+      <summary>Sherpa-onnx voices</summary>
+      <p class="hint">Select Sherpa-onnx voice models for <code id="kokoroDir">~/.local/share/pkrss-helper/sherpa</code> (Piper/Mimic3/MMS and Kokoro). Confirm installs new checks and removes unchecked models.</p>
       <div class="field">
-        <label for="kokoroPackSearch">Search</label>
-        <input type="search" id="kokoroPackSearch" placeholder="Filter by name or id…" spellcheck="false" autocomplete="off" />
+        <label for="sherpaPackSearch">Search</label>
+        <input type="search" id="sherpaPackSearch" placeholder="Filter by name or id…" spellcheck="false" autocomplete="off" />
       </div>
-      <div class="pack-grid" id="kokoroModelList"></div>
-      <p class="hint" id="kokoroPackHint" style="margin:0.75rem 0 0"></p>
+      <div class="pack-grid" id="sherpaModelList"></div>
+      <p class="hint" id="sherpaPackHint" style="margin:0.75rem 0 0"></p>
       <div class="actions" style="margin-top:0.75rem">
-        <button type="button" class="secondary" id="kokoroSelectAllBtn">Select all</button>
-        <button type="button" class="secondary" id="kokoroClearBtn">Deselect all</button>
-        <button type="button" id="kokoroConfirmBtn" disabled>Confirm</button>
+        <button type="button" class="secondary" id="sherpaSelectAllBtn">Select all</button>
+        <button type="button" class="secondary" id="sherpaClearBtn">Deselect all</button>
+        <button type="button" id="sherpaConfirmBtn" disabled>Confirm</button>
       </div>
-      <p class="hint" style="margin-top:0.75rem">Docs: <a href="https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html" target="_blank" rel="noopener">Kokoro models</a>.</p>
+      <p class="hint" style="margin-top:0.75rem">Docs: <a href="https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html" target="_blank" rel="noopener">Kokoro models</a> · <a href="https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/vits.html" target="_blank" rel="noopener">VITS / Piper models</a>.</p>
     </details>
     </div>
 
@@ -1754,7 +1754,7 @@
     function i18nSkipParent(el) {
       if (!el || !el.closest) return true;
       return !!el.closest(
-        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #kokoroDir, #piperRuntimeDir, #sherpaRuntimeDir, #argosVenv, #apiBase, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #piperPackHint, #kokoroPackHint, #ttsAdvancedBody, #engineList, #modelList, #kokoroModelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
+        "script, style, code, pre, option, textarea, #newsTtsUrl, #newsTranslateUrl, #newsCorsUrl, #challengeUrl, #piperDir, #kokoroDir, #piperRuntimeDir, #sherpaRuntimeDir, #argosVenv, #apiBase, #apiPrefix, #apiKey, #adminUser, #adminPassword, #rssUrl, #proxyURL, #demoUrl, #ttsText, #trText, #healthText, #wsText, #log, #liveLog, #trOut, #audioEngineHint, #trEngineHint, #packChangeHint, #piperPackHint, #sherpaPackHint, #ttsAdvancedBody, #engineList, #modelList, #sherpaModelList, #trEngineList, #trPackageList, #winSpeechPackList, #winSpeechVoiceList, #winSpeechCustom, [data-i18n-skip]"
       );
     }
 
@@ -2588,7 +2588,7 @@
     }
 
     function engineBadge(e) {
-      if (e.managed) return { cls: "ok", text: e.id === "sherpa-kokoro" && !(lastEngines?.installedKokoro || []).length ? "CLI only" : "managed" };
+      if (e.managed) return { cls: "ok", text: e.id === "sherpa-kokoro" && !(lastEngines?.installedSherpa || []).length ? "runtime only" : "managed" };
       if (e.external) return { cls: "warn", text: "external" };
       if (e.installed) return { cls: "ok", text: "installed" };
       return { cls: e.recommended ? "warn" : "", text: "not installed" };
@@ -2614,7 +2614,7 @@
     }
 
     let installedPiperIds = new Set();
-    let installedKokoroIds = new Set();
+    let installedSherpaIds = new Set();
 
     function packDiffFrom(listSel, installedSet) {
       const selected = new Set();
@@ -2723,7 +2723,7 @@
       const ae = data.audioEngine || "(none)";
       $("audioEngineHint").textContent = `Active audio engine: ${ae}. OS: ${data.os || "?"}`;
       if (data.piperModelsDir) $("piperDir").textContent = data.piperModelsDir;
-      if (data.kokoroModelsDir && $("kokoroDir")) $("kokoroDir").textContent = data.kokoroModelsDir;
+      if (data.sherpaModelsDir && $("kokoroDir")) $("kokoroDir").textContent = data.sherpaModelsDir;
       if (data.piperRuntimeDir && $("piperRuntimeDir")) $("piperRuntimeDir").textContent = data.piperRuntimeDir;
       if (data.sherpaRuntimeDir && $("sherpaRuntimeDir")) $("sherpaRuntimeDir").textContent = data.sherpaRuntimeDir;
       refreshNewsURLs();
@@ -2734,11 +2734,11 @@
       syncManagedEngineBtn($("installSherpaBtn"), sherpaEng, "Install Sherpa-onnx", "Delete Sherpa-onnx");
 
       installedPiperIds = new Set((data.installedPiper || []).map((v) => v.id));
-      installedKokoroIds = new Set(data.installedKokoro || []);
+      installedSherpaIds = new Set(data.installedSherpa || []);
       const piperOk = !!(piperEng.installed || piperEng.managed || piperEng.external);
       const sherpaOk = !!(sherpaEng.managed || sherpaEng.external || sherpaEng.path);
       if ($("piperPacksSection")) $("piperPacksSection").classList.toggle("is-disabled", !piperOk);
-      if ($("kokoroPacksSection")) $("kokoroPacksSection").classList.toggle("is-disabled", !sherpaOk);
+      if ($("sherpaPacksSection")) $("sherpaPacksSection").classList.toggle("is-disabled", !sherpaOk);
 
       renderPackGrid("modelList", data.models || [], installedPiperIds, piperOk, () => {
         syncPackHint("piperPackHint", "piperConfirmBtn", "#modelList", installedPiperIds);
@@ -2752,15 +2752,15 @@
         piperOk ? "" : "Install the Piper engine first."
       );
 
-      renderPackGrid("kokoroModelList", data.kokoroModels || [], installedKokoroIds, sherpaOk, () => {
-        syncPackHint("kokoroPackHint", "kokoroConfirmBtn", "#kokoroModelList", installedKokoroIds);
+      renderPackGrid("sherpaModelList", data.sherpaModels || [], installedSherpaIds, sherpaOk, () => {
+        syncPackHint("sherpaPackHint", "sherpaConfirmBtn", "#sherpaModelList", installedSherpaIds);
       });
-      filterPackGrid("kokoroModelList", "kokoroPackSearch");
+      filterPackGrid("sherpaModelList", "sherpaPackSearch");
       syncPackHint(
-        "kokoroPackHint",
-        "kokoroConfirmBtn",
-        "#kokoroModelList",
-        installedKokoroIds,
+        "sherpaPackHint",
+        "sherpaConfirmBtn",
+        "#sherpaModelList",
+        installedSherpaIds,
         sherpaOk ? "" : "Install Sherpa-onnx first."
       );
     }
@@ -3503,7 +3503,7 @@
       });
     }
     if ($("piperPackSearch")) $("piperPackSearch").addEventListener("input", () => filterPackGrid("modelList", "piperPackSearch"));
-    if ($("kokoroPackSearch")) $("kokoroPackSearch").addEventListener("input", () => filterPackGrid("kokoroModelList", "kokoroPackSearch"));
+    if ($("sherpaPackSearch")) $("sherpaPackSearch").addEventListener("input", () => filterPackGrid("sherpaModelList", "sherpaPackSearch"));
     if ($("piperSelectAllBtn")) {
       $("piperSelectAllBtn").addEventListener("click", () => {
         setPackChecks("#modelList", installedPiperIds, "piperPackHint", "piperConfirmBtn", () => true);
@@ -3515,15 +3515,15 @@
         confirmModelPacks("piper", "#modelList", installedPiperIds, $("piperConfirmBtn"), "Confirm");
       });
     }
-    if ($("kokoroSelectAllBtn")) {
-      $("kokoroSelectAllBtn").addEventListener("click", () => {
-        setPackChecks("#kokoroModelList", installedKokoroIds, "kokoroPackHint", "kokoroConfirmBtn", () => true);
+    if ($("sherpaSelectAllBtn")) {
+      $("sherpaSelectAllBtn").addEventListener("click", () => {
+        setPackChecks("#sherpaModelList", installedSherpaIds, "sherpaPackHint", "sherpaConfirmBtn", () => true);
       });
-      $("kokoroClearBtn").addEventListener("click", () => {
-        setPackChecks("#kokoroModelList", installedKokoroIds, "kokoroPackHint", "kokoroConfirmBtn", () => false);
+      $("sherpaClearBtn").addEventListener("click", () => {
+        setPackChecks("#sherpaModelList", installedSherpaIds, "sherpaPackHint", "sherpaConfirmBtn", () => false);
       });
-      $("kokoroConfirmBtn").addEventListener("click", () => {
-        confirmModelPacks("sherpa-kokoro", "#kokoroModelList", installedKokoroIds, $("kokoroConfirmBtn"), "Confirm");
+      $("sherpaConfirmBtn").addEventListener("click", () => {
+        confirmModelPacks("sherpa-kokoro", "#sherpaModelList", installedSherpaIds, $("sherpaConfirmBtn"), "Confirm");
       });
     }
     if ($("winSpeechRefresh")) {

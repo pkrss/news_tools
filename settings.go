@@ -132,7 +132,7 @@ func defaultSettings() Settings {
 		TranslateEnabled:            true,
 		TranslateAPIKeyEnabled:      true,
 		TTSEnabled:                  true,
-		TTSAPIKeyEnabled:            true,
+		TTSAPIKeyEnabled:            false,
 		OpenBBEnabled:               false,
 		OpenBBAPIKeyEnabled:         true,
 		OpenBBAPIURL:                defaultOpenBBAPIURL,
@@ -641,7 +641,7 @@ func newSettingsStore() *settingsStore {
 			dirty = true
 		}
 		if _, has := raw["ttsApiKeyEnabled"]; !has {
-			s.TTSAPIKeyEnabled = true
+			s.TTSAPIKeyEnabled = false
 			dirty = true
 		}
 		if _, has := raw["openbbEnabled"]; !has {

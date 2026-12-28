@@ -366,6 +366,58 @@ def translate_text(q: str, source: Optional[str], target: str, do_split: bool = 
     return {"translatedText": joined, "detectedSource": detected, "segments": len(segs)}
 
 
+_ZIP_MAGIC = b"PK\x03\x04"
+
+
+def _is_torch_zip(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == _ZIP_MAGIC
+    except OSError:
+        return True
+
+
+def upgrade_legacy_checkpoints(root: Optional[str] = None) -> int:
+    """Re-save legacy non-zip .pt checkpoints as zip so weights_only=True can load them."""
+    if root is None:
+        try:
+            from argostranslate import settings as argos_settings
+
+            root = str(argos_settings.package_data_dir)
+        except Exception:
+            root = os.path.join(os.path.expanduser("~"), ".local", "share", "argos-translate", "packages")
+    if not os.path.isdir(root):
+        return 0
+    try:
+        import torch
+    except Exception as e:
+        _progress(f"checkpoint upgrade skipped: torch unavailable: {e}")
+        return 0
+    converted = 0
+    for dirpath, _, filenames in os.walk(root):
+        for name in filenames:
+            if not name.endswith(".pt"):
+                continue
+            path = os.path.join(dirpath, name)
+            if _is_torch_zip(path):
+                continue
+            tmp = path + ".tmp"
+            try:
+                obj = torch.load(path, map_location="cpu", weights_only=False)
+                torch.save(obj, tmp)
+                os.replace(tmp, path)
+                converted += 1
+                _progress(f"Upgraded legacy checkpoint: {path}")
+            except Exception as e:
+                try:
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                except OSError:
+                    pass
+                _progress(f"Checkpoint upgrade failed: {path}: {e}")
+    return converted
+
+
 def installed_packages() -> list[str]:
     import argostranslate.package as pkg
 
@@ -426,6 +478,7 @@ def install_packages(pairs: list[str]) -> str:
         path = p.download()
         _progress(f"Installing pack {i}/{len(pending)}: {code}")
         pkg.install_from_path(path)
+        upgrade_legacy_checkpoints()
         installed.add(code)
         count += 1
     _model_cache.clear()
@@ -516,6 +569,7 @@ def handle(msg: dict) -> dict:
 
 
 def main() -> None:
+    upgrade_legacy_checkpoints()
     for line in sys.stdin:
         line = line.strip()
         if not line:

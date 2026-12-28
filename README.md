@@ -50,7 +50,8 @@ sudo apt-get update && sudo apt-get install -y espeak-ng
 - macOS: built-in `say` (no install)
 - Windows: built-in Speech API (Settings → Speech / WinRT, SAPI fallback; no install)
 - Optional neural voices: use **Install Piper engine** in the control panel, then select voice models (select-all / Confirm)
-- Optional higher-quality zh+en: **Install Sherpa-onnx**, then select Kokoro models the same way
+- Optional higher-quality neural voices: **Install Sherpa-onnx** (managed Python venv with sherpa-onnx + piper_phonemize), then select voice models (Piper/Mimic3/MMS or Kokoro) the same way
+- Sherpa voice models live under `~/.local/share/pkrss-helper/sherpa`; legacy `~/.local/share/pkrss-helper/kokoro` models are still detected
 - Delete only removes helper-managed installs under `~/.local/share/pkrss-helper/` (or `%LOCALAPPDATA%\pkrss-helper` on Windows)
 
 The control panel at `/` shows engine status and managed Install/Delete.
@@ -60,13 +61,13 @@ The control panel at `/` shows engine status and managed Install/Delete.
 News can call this helper with language (`auto` supported), voice, and text, and play the returned WAV:
 
 ```
-http://127.0.0.1:18080/rss_api/tts?apiKey=…&text={text}&lang={lang}
+http://127.0.0.1:18080/rss_api/tts?text={text}&lang={lang}
 ```
 
 Optional: `voice`, `rate` / `speed`. Also `POST /tts` with JSON `{text, lang, voice, rate}`.
-Prefix (`rss_api` by default) and `apiKey` are set in the **Basic** tab; root paths still work for the control panel.
+Prefix (`rss_api` by default) and `apiKey` are set in the **Basic** tab; root paths still work for the control panel. TTS apiKey validation is off by default; enable **Allow API Key** on the TTS tab to require it.
 
-In news Tools → Speak, choose **Local helper** (or paste the URL as Custom speak URL).
+In news Tools → Speak, choose **Sherpa-onnx online** (uses `https://news-api2.o2f.net/news_tools/rss_api/tts`) or paste the local URL as Custom speak URL.
 
 ## Translate (Argos)
 
@@ -138,7 +139,7 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/tts/speak` | POST | Queue local system speak (`loop` optional) |
 | `/tts/stop` | POST | Stop local speak loop |
 | `/tts/voices` | GET | Available voices |
-| `/tts/engines` | GET | Engine status + Piper/Kokoro model lists |
+| `/tts/engines` | GET | Engine status + Piper/Sherpa voice model lists |
 | `/tts/install` | POST | `{action:"engine"\|"delete"\|"packages", engine:"piper"\|"sherpa-kokoro", ids?:[], remove?:[]}` |
 | `/tts/models/download` | POST | `{id}` download curated Piper voice (legacy; prefer `/tts/install`) |
 | `/tts/windows/speech` | GET/POST | Windows only: list/install/uninstall speech language packs; `{action, language?, page?}` |
@@ -162,4 +163,4 @@ When **Basic → Security** has a non-empty username or password, the control pa
 
 **Basic → Security → Allowed domains** restricts browser cross-origin requests when enabled (off by default). List one domain per line; `pkrss.com` allows `pkrss.com` and any `*.pkrss.com`. Requests without an `Origin` header and same-origin requests stay allowed. Disallowed origins get `403` (`origin_forbidden`).
 
-Each CORS / Translate / TTS / OpenBB / RSSHub tab has an **Allow API Key** switch below its enable switch (Translate defaults off; others on). It can only be changed while that service is enabled. When off, the news URL omits `apiKey` (bridge URLs use `_`) and requests to that service skip `apiKey` validation.
+Each CORS / Translate / TTS / OpenBB / RSSHub tab has an **Allow API Key** switch below its enable switch (Translate and TTS default off; others on). It can only be changed while that service is enabled. When off, the news URL omits `apiKey` (bridge URLs use `_`) and requests to that service skip `apiKey` validation.

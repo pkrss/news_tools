@@ -31,6 +31,7 @@ const (
 
 type ttsRequest struct {
 	Text  string  `json:"text"`
+	Sid   int     `json:"sid"`
 	Lang  string  `json:"lang"`
 	Voice string  `json:"voice"`
 	Rate  float64 `json:"rate"`
@@ -42,10 +43,10 @@ type ttsEngineInfo struct {
 	ID            string   `json:"id"`
 	Label         string   `json:"label"`
 	Installed     bool     `json:"installed"`
-	Managed       bool     `json:"managed,omitempty"`  // helper-owned under dataDir
-	External      bool     `json:"external,omitempty"` // found outside helper dataDir
-	CanAudio      bool     `json:"canAudio"`             // can produce WAV for /tts
-	CanSpeak      bool     `json:"canSpeak"`             // can play locally
+	Managed       bool     `json:"managed,omitempty"`       // helper-owned under dataDir
+	External      bool     `json:"external,omitempty"`      // found outside helper dataDir
+	CanAudio      bool     `json:"canAudio"`                // can produce WAV for /tts
+	CanSpeak      bool     `json:"canSpeak"`                // can play locally
 	SpeakControls []string `json:"speakControls,omitempty"` // e.g. rate
 	Recommended   bool     `json:"recommended"`
 	Install       []string `json:"install,omitempty"`
@@ -74,32 +75,32 @@ type ttsVoiceInfo struct {
 }
 
 type piperModelSpec struct {
-	ID      string `json:"id"`
-	Lang    string `json:"lang"`
-	Label   string `json:"label"`
-	URL     string `json:"url"`
+	ID       string `json:"id"`
+	Lang     string `json:"lang"`
+	Label    string `json:"label"`
+	URL      string `json:"url"`
 	SizeHint string `json:"sizeHint"`
 }
 
 var curatedPiperModels = []piperModelSpec{
 	{
 		ID: "en_US-lessac-medium", Lang: "en-US", Label: "English US · lessac (medium)",
-		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+		URL:      "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
 		SizeHint: "~63MB",
 	},
 	{
 		ID: "zh_CN-huayan-medium", Lang: "zh-CN", Label: "中文 · huayan (medium)",
-		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
+		URL:      "https://huggingface.co/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
 		SizeHint: "~63MB",
 	},
 	{
 		ID: "en_GB-alan-medium", Lang: "en-GB", Label: "English GB · alan (medium)",
-		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx",
+		URL:      "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx",
 		SizeHint: "~63MB",
 	},
 	{
 		ID: "ja_JP-thio-medium", Lang: "ja-JP", Label: "日本語 · thio (medium)",
-		URL: "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/thio/medium/ja_JP-thio-medium.onnx",
+		URL:      "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/thio/medium/ja_JP-thio-medium.onnx",
 		SizeHint: "~63MB",
 	},
 }
@@ -139,6 +140,7 @@ func dataDir() string {
 			}
 		}
 		_ = os.MkdirAll(filepath.Join(ttsDataDir, piperModelsRel), 0o755)
+		_ = os.MkdirAll(filepath.Join(ttsDataDir, sherpaModelsRel), 0o755)
 	})
 	return ttsDataDir
 }
@@ -511,24 +513,29 @@ func listEngines() []ttsEngineInfo {
 		Install: piperInstall, Hint: piperHint,
 	})
 
-	kokoroDir := kokoroModelsDir()
-	sherpa, sherpaManaged := resolveSherpaBin()
-	sherpaExternal := !sherpaManaged && sherpa != ""
-	kokoroReady := sherpa != "" && kokoroModelReady(kokoroDir)
-	sherpaHint := "Higher-quality neural TTS (zh+en). Install the Sherpa-onnx CLI, then select Kokoro models below."
-	if sherpaManaged && !kokoroModelReady(kokoroDir) {
-		sherpaHint = "Sherpa-onnx CLI is installed; download at least one Kokoro model below."
-	} else if sherpaManaged {
-		sherpaHint = "Managed Sherpa-onnx + Kokoro ready. Delete only removes the helper CLI install (models kept unless removed below)."
-	} else if sherpaExternal {
-		sherpaHint = "System Sherpa-onnx detected at " + sherpa + ". Managed Install still available; Delete only removes helper-owned installs."
+	sherpaPy := sherpaPythonPath()
+	sherpaExt := sherpaExternalPython()
+	sherpaReady := len(sherpaDiscoverModels()) > 0
+	sherpaManaged := sherpaPy != ""
+	sherpaRuntime := sherpaResolvePython() != ""
+	sherpaInstalled := sherpaManaged || sherpaExt != "" || sherpaReady
+	sherpaPath := sherpaPy
+	if sherpaPath == "" {
+		sherpaPath = sherpaExt
+	}
+	sherpaHint := "Higher-quality neural TTS (Piper/Mimic3/MMS + Kokoro). Install Sherpa-onnx Python, then select voice models below."
+	if sherpaInstalled && !sherpaReady {
+		sherpaHint = "Sherpa-onnx Python is installed; download at least one voice model below."
+	} else if sherpaManaged && sherpaReady {
+		sherpaHint = "Managed Sherpa-onnx Python + voices ready. Delete only removes the helper venv (models kept unless removed below)."
+	} else if sherpaExt != "" {
+		sherpaHint = "System Python with Sherpa-onnx detected at " + sherpaExt + ". Managed Install still available; Delete only removes helper-owned installs."
 	}
 	out = append(out, ttsEngineInfo{
-		ID: "sherpa-kokoro", Label: "Sherpa-onnx / Kokoro",
-		Installed: kokoroReady || sherpa != "", Managed: sherpaManaged, External: sherpaExternal, Path: sherpa,
-		CanAudio: false, CanSpeak: false, Recommended: false,
-		Install: sherpaKokoroInstallHints(kokoroDir),
-		Hint:    sherpaHint,
+		ID: "sherpa-kokoro", Label: "Sherpa-onnx voices",
+		Installed: sherpaInstalled, Managed: sherpaManaged, External: sherpaExt != "", Path: sherpaPath,
+		CanAudio: sherpaRuntime && sherpaReady, CanSpeak: false, Recommended: false,
+		Install: sherpaInstallHints(), Hint: sherpaHint,
 	})
 	return out
 }
@@ -537,40 +544,10 @@ func kokoroModelsDir() string {
 	return filepath.Join(dataDir(), kokoroModelsRel)
 }
 
-func kokoroModelReady(_ string) bool {
-	return len(listInstalledKokoroIDs()) > 0
-}
-
-func sherpaKokoroInstallHints(kokoroDir string) []string {
-	base := "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models"
-	model := "kokoro-multi-lang-v1_0.tar.bz2" // zh+en, ~340MB
-	hints := []string{
-		"python3 -m pip install -U sherpa-onnx sherpa-onnx-bin",
-		"# CN mirror if PyPI/HF is slow:",
-		"# python3 -m pip install -U sherpa_onnx_bin sherpa_onnx_core sherpa_onnx --no-index -f https://k2-fsa.github.io/sherpa/onnx/cpu-cn.html",
-		"mkdir -p " + kokoroDir,
-		"cd " + kokoroDir,
-		"curl -L -O " + base + "/" + model,
-		"tar xf " + model,
-		"# Docs: https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html",
-		"# Smaller EN-only: kokoro-en-v0_19.tar.bz2 · int8 multi: kokoro-int8-multi-lang-v1_1.tar.bz2",
-	}
-	if runtime.GOOS == "windows" {
-		hints = []string{
-			"python -m pip install -U sherpa-onnx sherpa-onnx-bin",
-			"# CN mirror if PyPI/HF is slow:",
-			"# python -m pip install -U sherpa_onnx_bin sherpa_onnx_core sherpa_onnx --no-index -f https://k2-fsa.github.io/sherpa/onnx/cpu-cn.html",
-			"mkdir " + kokoroDir,
-			"cd /d " + kokoroDir,
-			"curl -L -O " + base + "/" + model,
-			"tar xf " + model,
-			"# Docs: https://k2-fsa.github.io/sherpa/onnx/tts/pretrained_models/kokoro.html",
-		}
-	}
-	return hints
-}
-
 func preferredAudioEngine() string {
+	if len(sherpaDiscoverModels()) > 0 && sherpaResolvePython() != "" {
+		return "sherpa-kokoro"
+	}
 	for _, e := range listEngines() {
 		if e.Installed && e.CanAudio {
 			if e.ID == "piper" {
@@ -741,6 +718,7 @@ func listSayVoices() []ttsVoiceInfo {
 
 func listAllVoices() []ttsVoiceInfo {
 	var out []ttsVoiceInfo
+	out = append(out, listSherpaVoices()...)
 	out = append(out, listPiperVoices()...)
 	out = append(out, listEspeakVoices()...)
 	out = append(out, listSayVoices()...)
@@ -825,6 +803,10 @@ func espeakVoiceForLang(lang string) string {
 }
 
 func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoice string, engine string, err error) {
+	return synthesizeWAVWithSid(text, lang, voice, rate, 0)
+}
+
+func synthesizeWAVWithSid(text, lang, voice string, rate float64, sid int) (wav []byte, usedVoice string, engine string, err error) {
 	text = normalizeTTSText(text)
 	if text == "" {
 		return nil, "", "", fmt.Errorf("empty text")
@@ -844,7 +826,29 @@ func synthesizeWAV(text, lang, voice string, rate float64) (wav []byte, usedVoic
 	defer os.RemoveAll(tmpDir)
 	outPath := filepath.Join(tmpDir, "out.wav")
 
+	if sherpaReadyForRequest(voice, lang) {
+		eng = "sherpa-kokoro"
+	} else if eng == "sherpa-kokoro" {
+		if bin, _ := resolvePiperBin(); bin != "" && len(listPiperVoices()) > 0 {
+			eng = "piper"
+		} else if b := lookPath("espeak-ng", "espeak"); b != "" {
+			eng = "espeak-ng"
+		} else if runtime.GOOS == "darwin" && lookPath("say") != "" {
+			eng = "say"
+		} else if runtime.GOOS == "windows" {
+			eng = "sapi"
+		}
+	}
+
 	switch eng {
+	case "sherpa-kokoro":
+		used, runErr := synthesizeSherpaWAV(text, lang, voice, rate, sid, outPath)
+		if runErr != nil {
+			return nil, used, "sherpa-kokoro", runErr
+		}
+		b, readErr := os.ReadFile(outPath)
+		return b, used, "sherpa-kokoro", readErr
+
 	case "piper":
 		voices := listPiperVoices()
 		v := pickVoice(voices, lang, voice)
@@ -1061,6 +1065,11 @@ func parseTTSFromRequest(r *http.Request) (ttsRequest, error) {
 		req.Text = firstNonEmpty(r.FormValue("text"), r.FormValue("q"))
 		req.Lang = r.FormValue("lang")
 		req.Voice = firstNonEmpty(r.FormValue("voice"), r.FormValue("v"))
+		if s := r.FormValue("sid"); s != "" {
+			if n, err := strconv.Atoi(s); err == nil {
+				req.Sid = n
+			}
+		}
 		if s := r.FormValue("rate"); s != "" {
 			if f, err := strconv.ParseFloat(s, 64); err == nil {
 				req.Rate = f
@@ -1107,7 +1116,7 @@ func handleTTSAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logClient(r, "info", "tts", "audio "+r.Method+" lang="+firstNonEmpty(req.Lang, "auto")+" · "+ttsPreview(req.Text))
-	wav, usedVoice, engine, err := synthesizeWAV(req.Text, req.Lang, req.Voice, req.Rate)
+	wav, usedVoice, engine, err := synthesizeWAVWithSid(req.Text, req.Lang, req.Voice, req.Rate, req.Sid)
 	if err != nil {
 		logClient(r, "error", "tts", "audio failed: "+err.Error())
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
@@ -1208,12 +1217,15 @@ func handleTTSEngines(w http.ResponseWriter, r *http.Request) {
 		"audioEngine":      preferredAudioEngine(),
 		"speakControls":    preferredSpeakControls(),
 		"piperModelsDir":   piperModelsDir(),
-		"kokoroModelsDir":  kokoroModelsDir(),
+		"sherpaModelsDir":  sherpaModelsDir(),
+		"kokoroModelsDir":  sherpaModelsDir(),
 		"piperRuntimeDir":  piperRuntimeDir(),
-		"sherpaRuntimeDir": sherpaRuntimeDir(),
+		"sherpaRuntimeDir": sherpaVenvDir(),
 		"models":           curatedPiperModels,
+		"sherpaModels":     sherpaCatalogForUI(),
 		"kokoroModels":     curatedKokoroModels,
 		"installedPiper":   listPiperVoices(),
+		"installedSherpa":  listInstalledSherpaIDs(),
 		"installedKokoro":  listInstalledKokoroIDs(),
 		"newsUrl":          newsEndpointURL("/tts", "text={text}&lang={lang}"),
 	})
@@ -1308,10 +1320,10 @@ func handleTTSInstall(w http.ResponseWriter, r *http.Request) {
 			}
 		case "sherpa-kokoro":
 			if len(body.Remove) > 0 {
-				err = removeKokoroModels(body.Remove)
+				err = removeSherpaModels(body.Remove)
 			}
 			if err == nil && len(body.IDs) > 0 {
-				err = installKokoroModels(body.IDs)
+				err = installSherpaModels(body.IDs)
 			}
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "engine must be piper or sherpa-kokoro"})
@@ -1330,6 +1342,7 @@ func handleTTSInstall(w http.ResponseWriter, r *http.Request) {
 		"ok":              true,
 		"engines":         listEngines(),
 		"installedPiper":  listPiperVoices(),
+		"installedSherpa": listInstalledSherpaIDs(),
 		"installedKokoro": listInstalledKokoroIDs(),
 	})
 }

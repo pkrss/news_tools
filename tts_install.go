@@ -15,10 +15,8 @@ import (
 )
 
 const (
-	piperRuntimeRel  = "piper-runtime"
-	sherpaRuntimeRel = "sherpa-runtime"
-	piperReleaseTag  = "2023.11.14-2"
-	sherpaReleaseTag = "v2.0.4"
+	piperRuntimeRel = "piper-runtime"
+	piperReleaseTag = "2023.11.14-2"
 )
 
 type kokoroModelSpec struct {
@@ -57,10 +55,6 @@ func helperBinDir() string {
 
 func piperRuntimeDir() string {
 	return filepath.Join(dataDir(), piperRuntimeRel)
-}
-
-func sherpaRuntimeDir() string {
-	return filepath.Join(dataDir(), sherpaRuntimeRel)
 }
 
 func pathUnderDataDir(p string) bool {
@@ -103,42 +97,11 @@ func managedPiperBin() string {
 	return ""
 }
 
-func managedSherpaBin() string {
-	cands := []string{
-		filepath.Join(sherpaRuntimeDir(), "bin", sherpaTTSBin),
-		filepath.Join(sherpaRuntimeDir(), sherpaTTSBin),
-		filepath.Join(helperBinDir(), sherpaTTSBin),
-	}
-	if runtime.GOOS == "windows" {
-		cands = append([]string{
-			filepath.Join(sherpaRuntimeDir(), "bin", sherpaTTSBin+".exe"),
-			filepath.Join(sherpaRuntimeDir(), sherpaTTSBin+".exe"),
-			filepath.Join(helperBinDir(), sherpaTTSBin+".exe"),
-		}, cands...)
-	}
-	for _, c := range cands {
-		if fileExists(c) {
-			return c
-		}
-	}
-	return ""
-}
-
 func resolvePiperBin() (path string, managed bool) {
 	if m := managedPiperBin(); m != "" {
 		return m, true
 	}
 	if p := lookPath(piperBinName); p != "" {
-		return p, pathUnderDataDir(p)
-	}
-	return "", false
-}
-
-func resolveSherpaBin() (path string, managed bool) {
-	if m := managedSherpaBin(); m != "" {
-		return m, true
-	}
-	if p := lookPath(sherpaTTSBin); p != "" {
 		return p, pathUnderDataDir(p)
 	}
 	return "", false
@@ -174,43 +137,6 @@ func piperArchiveURL() (url, filename string, err error) {
 		filename = "piper_windows_amd64.zip"
 	default:
 		return "", "", fmt.Errorf("unsupported OS %s for Piper", runtime.GOOS)
-	}
-	return base + filename, filename, nil
-}
-
-func sherpaArchiveURL() (url, filename string, err error) {
-	base := "https://github.com/k2-fsa/sherpa-onnx/releases/download/" + sherpaReleaseTag + "/"
-	ver := sherpaReleaseTag // assets use tag with leading "v"
-	switch runtime.GOOS {
-	case "linux":
-		switch runtime.GOARCH {
-		case "amd64":
-			filename = fmt.Sprintf("sherpa-onnx-%s-linux-x64-shared.tar.bz2", ver)
-		case "arm64":
-			filename = fmt.Sprintf("sherpa-onnx-%s-linux-aarch64-shared-cpu.tar.bz2", ver)
-		default:
-			return "", "", fmt.Errorf("unsupported linux arch %s for Sherpa", runtime.GOARCH)
-		}
-	case "darwin":
-		switch runtime.GOARCH {
-		case "arm64":
-			filename = fmt.Sprintf("sherpa-onnx-%s-osx-arm64-shared.tar.bz2", ver)
-		case "amd64":
-			filename = fmt.Sprintf("sherpa-onnx-%s-osx-x64-shared.tar.bz2", ver)
-		default:
-			return "", "", fmt.Errorf("unsupported darwin arch %s for Sherpa", runtime.GOARCH)
-		}
-	case "windows":
-		switch runtime.GOARCH {
-		case "amd64":
-			filename = fmt.Sprintf("sherpa-onnx-%s-win-x64-shared-MD-Release.tar.bz2", ver)
-		case "arm64":
-			filename = fmt.Sprintf("sherpa-onnx-%s-win-arm64-shared-MD-Release.tar.bz2", ver)
-		default:
-			return "", "", fmt.Errorf("unsupported windows arch %s for Sherpa", runtime.GOARCH)
-		}
-	default:
-		return "", "", fmt.Errorf("unsupported OS %s for Sherpa", runtime.GOOS)
 	}
 	return base + filename, filename, nil
 }
@@ -277,65 +203,6 @@ func removePiperEngine() error {
 	return nil
 }
 
-func installSherpaEngine() error {
-	url, name, err := sherpaArchiveURL()
-	if err != nil {
-		return err
-	}
-	dest := sherpaRuntimeDir()
-	_ = os.RemoveAll(dest)
-	if err := os.MkdirAll(dest, 0o755); err != nil {
-		return err
-	}
-	tmp := filepath.Join(dataDir(), "tmp-"+name)
-	defer os.Remove(tmp)
-	appLogs.Emit("info", "tts", "Downloading Sherpa-onnx "+name)
-	if err := downloadFile(url, tmp); err != nil {
-		return err
-	}
-	appLogs.Emit("info", "tts", "Extracting Sherpa-onnx into "+dest)
-	if err := extractArchive(tmp, dest); err != nil {
-		_ = os.RemoveAll(dest)
-		return err
-	}
-	// Flatten one top-level folder if present (sherpa-onnx-v…/bin/…).
-	if managedSherpaBin() == "" {
-		entries, _ := os.ReadDir(dest)
-		if len(entries) == 1 && entries[0].IsDir() {
-			inner := filepath.Join(dest, entries[0].Name())
-			tmpMove := dest + ".flat"
-			_ = os.RemoveAll(tmpMove)
-			if err := os.Rename(inner, tmpMove); err == nil {
-				_ = os.RemoveAll(dest)
-				_ = os.Rename(tmpMove, dest)
-			}
-		}
-	}
-	if managedSherpaBin() == "" {
-		_ = os.RemoveAll(dest)
-		return fmt.Errorf("sherpa-onnx-offline-tts missing after extract")
-	}
-	appLogs.Emit("info", "tts", "Sherpa-onnx installed at "+managedSherpaBin())
-	return nil
-}
-
-func removeSherpaEngine() error {
-	bin := managedSherpaBin()
-	if bin == "" {
-		return fmt.Errorf("no managed Sherpa-onnx install to delete")
-	}
-	if !pathUnderDataDir(bin) {
-		return fmt.Errorf("Sherpa binary is outside helper data dir; refuse uninstall")
-	}
-	appLogs.Emit("info", "tts", "Removing managed Sherpa-onnx at "+sherpaRuntimeDir())
-	_ = os.RemoveAll(sherpaRuntimeDir())
-	legacy := filepath.Join(helperBinDir(), sherpaTTSBin)
-	_ = os.Remove(legacy)
-	_ = os.Remove(legacy + ".exe")
-	appLogs.Emit("info", "tts", "Managed Sherpa-onnx removed")
-	return nil
-}
-
 func installPiperModels(ids []string) error {
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
@@ -388,94 +255,6 @@ func removePiperModels(ids []string) error {
 			_ = os.RemoveAll(subdir)
 		}
 		appLogs.Emit("info", "tts", "Removed Piper model "+id)
-	}
-	return nil
-}
-
-func listInstalledKokoroIDs() []string {
-	dir := kokoroModelsDir()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), "kokoro-") {
-			continue
-		}
-		model := filepath.Join(dir, e.Name(), "model.onnx")
-		int8 := filepath.Join(dir, e.Name(), "model.int8.onnx")
-		if fileExists(model) || fileExists(int8) {
-			out = append(out, e.Name())
-		}
-	}
-	return out
-}
-
-func installKokoroModels(ids []string) error {
-	dir := kokoroModelsDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	installed := map[string]bool{}
-	for _, id := range listInstalledKokoroIDs() {
-		installed[id] = true
-	}
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" || installed[id] {
-			continue
-		}
-		var spec *kokoroModelSpec
-		for i := range curatedKokoroModels {
-			if curatedKokoroModels[i].ID == id {
-				spec = &curatedKokoroModels[i]
-				break
-			}
-		}
-		if spec == nil {
-			return fmt.Errorf("unknown Kokoro model %s", id)
-		}
-		name := filepath.Base(spec.URL)
-		tmp := filepath.Join(dataDir(), "tmp-"+name)
-		appLogs.Emit("info", "tts", "Downloading Kokoro model "+spec.ID)
-		if err := downloadFile(spec.URL, tmp); err != nil {
-			_ = os.Remove(tmp)
-			return err
-		}
-		appLogs.Emit("info", "tts", "Extracting Kokoro model "+spec.ID)
-		if err := extractArchive(tmp, dir); err != nil {
-			_ = os.Remove(tmp)
-			return err
-		}
-		_ = os.Remove(tmp)
-		if !fileExists(filepath.Join(dir, spec.ID, "model.onnx")) &&
-			!fileExists(filepath.Join(dir, spec.ID, "model.int8.onnx")) {
-			return fmt.Errorf("kokoro model folder missing after extract: %s", spec.ID)
-		}
-		appLogs.Emit("info", "tts", "Kokoro model ready: "+spec.ID)
-	}
-	return nil
-}
-
-func removeKokoroModels(ids []string) error {
-	dir := kokoroModelsDir()
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" || !strings.HasPrefix(id, "kokoro-") {
-			continue
-		}
-		path := filepath.Join(dir, id)
-		if !pathUnderDataDir(path) {
-			continue
-		}
-		if st, err := os.Stat(path); err != nil || !st.IsDir() {
-			continue
-		}
-		if err := os.RemoveAll(path); err != nil {
-			return err
-		}
-		appLogs.Emit("info", "tts", "Removed Kokoro model "+id)
 	}
 	return nil
 }
