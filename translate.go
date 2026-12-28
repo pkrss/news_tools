@@ -18,7 +18,7 @@ import (
 
 const (
 	maxTranslateChars = 8000
-	maxTranslateBatch = 64
+	maxTranslateBatch = 128
 	argosVenvRel      = "argos-venv"
 	argosWorkerRel    = "argos_worker.py"
 )
@@ -393,7 +393,7 @@ func translateInstallHints() []string {
 	}
 	return []string{
 		fmt.Sprintf("%s -m venv %s", sysPy, venv),
-		fmt.Sprintf("%s install -U pip argostranslate", pip),
+		fmt.Sprintf("%s install -U pip argostranslate fasttext-langdetect", pip),
 		fmt.Sprintf(`%s -c "import argostranslate.package as p; p.update_package_index(); want={'en_zh','zh_en','en_ja','ja_en','en_ko','ko_en','en_es','es_en','en_fr','fr_en','en_de','de_en','en_ru','ru_en','en_zt','zt_en'}; installed={f'{x.from_code}_{x.to_code}' for x in p.get_installed_packages()};
 [p.install_from_path(pkg.download()) for pkg in p.get_available_packages() if f'{pkg.from_code}_{pkg.to_code}' in want and f'{pkg.from_code}_{pkg.to_code}' not in installed]"`, py),
 		"# Or use the control panel Install buttons after the venv exists.",
@@ -523,8 +523,8 @@ func runArgosVenvSetup() error {
 	if py == "" {
 		return fmt.Errorf("venv python missing")
 	}
-	appLogs.Emit("info", "translate", "pip install -U pip argostranslate (may take several minutes)…")
-	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pip", "argostranslate")
+	appLogs.Emit("info", "translate", "pip install -U pip argostranslate fasttext-langdetect (may take several minutes)…")
+	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pip", "argostranslate", "fasttext-langdetect")
 	cmd.Env = append(os.Environ(), "PIP_DISABLE_PIP_VERSION_CHECK=1", "PYTHONUNBUFFERED=1")
 	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	if err := runLoggedCmd(cmd, "translate"); err != nil {

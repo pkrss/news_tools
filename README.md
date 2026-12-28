@@ -74,19 +74,19 @@ Needs Python 3. Use the **Translate** tab to install the Argos venv and language
 
 ```bash
 python3 -m venv ~/.local/share/pkrss-helper/argos-venv
-~/.local/share/pkrss-helper/argos-venv/bin/pip install -U pip argostranslate
+~/.local/share/pkrss-helper/argos-venv/bin/pip install -U pip argostranslate fasttext-langdetect
 ```
 
 Then install packs from the control panel (at least `en_zh` / `zh_en`).
 
-News: Tools → Translate → **Local helper**. API:
+News: Tools → Translate → **Argos-translate online** (served by this helper). API:
 
 ```
 POST http://127.0.0.1:18080/translate
 {"q":"Hello","source":"auto","target":"zh"}
 ```
 
-Also supports `items` batch (max 64) and `GET /translate?q=&source=&target=` (`sl`/`tl` aliases accepted).
+Also supports `GET /translate?q={text}&tl={target}` (`sl`/`source`/`target` aliases accepted), `items` batch (max 128), and `fasttext-langdetect` for Latin language detection. Disable **Allow API Key** on the Translate tab to accept keyless localhost calls (`/rss_api/translate?q=…&tl=…`).
 
 ## Extensions
 
@@ -162,4 +162,4 @@ When **Basic → Security** has a non-empty username or password, the control pa
 
 **Basic → Security → Allowed domains** restricts browser cross-origin requests when enabled (off by default). List one domain per line; `pkrss.com` allows `pkrss.com` and any `*.pkrss.com`. Requests without an `Origin` header and same-origin requests stay allowed. Disallowed origins get `403` (`origin_forbidden`).
 
-Each CORS / Translate / TTS / OpenBB / RSSHub tab has an **Allow API Key** switch below its enable switch (default on). It can only be changed while that service is enabled. When off, the news URL omits `apiKey` (bridge URLs use `_`) and requests to that service skip `apiKey` validation.
+Each CORS / Translate / TTS / OpenBB / RSSHub tab has an **Allow API Key** switch below its enable switch (Translate defaults off; others on). It can only be changed while that service is enabled. When off, the news URL omits `apiKey` (bridge URLs use `_`) and requests to that service skip `apiKey` validation.

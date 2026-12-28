@@ -884,22 +884,22 @@
       <div class="row" style="margin-bottom:0.85rem">
         <div>
           <label for="translateApiKeyEnabled">Allow API Key</label>
-          <span class="desc">Default on. Off removes <code>apiKey</code> from the news URL and clients do not need to send it.</span>
+          <span class="desc">Default off. On adds <code>apiKey</code> to the news URL and clients must send it.</span>
         </div>
         <label class="switch" title="Require API key for Translate">
-          <input type="checkbox" id="translateApiKeyEnabled" checked />
+          <input type="checkbox" id="translateApiKeyEnabled" />
           <span></span>
         </label>
       </div>
       <div class="url-box">
-        <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/translate?q={text}&tl={target}" />
+        <input type="text" id="newsTranslateUrl" readonly spellcheck="false" value="http://127.0.0.1:18080/rss_api/translate?q={text}&tl={target}" />
         <button type="button" class="secondary" id="copyTranslateUrl">Copy</button>
       </div>
     </details>
 
     <details class="fold" open>
       <summary>Translate</summary>
-      <p class="hint">Offline Argos Translate for news. Choose <strong>Local helper</strong> in news Tools → Translate after installing the engine below.</p>
+      <p class="hint">Offline Argos Translate for news. Choose <strong>Argos-translate online</strong> in news Tools → Translate after installing the engine below.</p>
       <div class="field">
         <label for="trText">Text</label>
         <textarea id="trText" placeholder="Hello from PKRSS local helper"></textarea>
@@ -3940,7 +3940,7 @@
       } else {
         $("trEngineHint").textContent = data.ready
           ? "Translate API ready for news."
-          : "Install the engine and at least one language pack before using Local helper in news.";
+          : "Install the engine and at least one language pack before using Argos-translate online in news.";
       }
       if (data.venv) $("argosVenv").textContent = data.venv;
       refreshNewsURLs();

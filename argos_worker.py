@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from typing import Any, Optional
+
+os.environ.setdefault("FTLANG_CACHE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
 
 _TRAD_CHARS = set("國語體們來時東車門開關風發與對過從點這還為說經會應關廣長條見書後當麼齊")
 _SENT_SPLIT_RE = re.compile(r"(?<=[\.\!\?\n。！？；;])\s+")
 _NON_LATIN = frozenset({"zh", "zt", "ja", "ko", "ru", "ar", "he", "th", "hi", "el"})
 _model_cache: dict[str, Any] = {}
+_ft_ready = False
+_ft_error: Optional[str] = None
 
 
 def reply(obj: dict) -> None:
@@ -62,7 +67,17 @@ def split_family(family: str) -> str:
     return "cjk" if family in ("han", "kana") else family
 
 
+_URL_RE = re.compile(r"https?://\S+", re.I)
+_TICKER_RE = re.compile(r"\b[xX]?[A-Z][A-Z0-9]{2,}\b")
+
+
+def text_for_script_guess(text: str) -> str:
+    """Drop URLs and tickers so they do not outvote CJK prose."""
+    return _TICKER_RE.sub(" ", _URL_RE.sub(" ", str(text or "")))
+
+
 def guess_lang_from_script(text: str) -> Optional[str]:
+    text = text_for_script_guess(text)
     hangul = kana = han = cyrillic = arabic = hebrew = thai = devanagari = greek = latin = trad = 0
     for ch in text:
         f = char_script_family(ch)
@@ -113,13 +128,33 @@ def guess_lang_from_script(text: str) -> Optional[str]:
 
 
 def detect_lang(text: str) -> str:
+    global _ft_ready, _ft_error
     sample = re.sub(r"\s+", " ", str(text or "")).strip()[:800]
     if not sample:
         return "en"
     script = guess_lang_from_script(sample)
     if script:
         return normalize_lang(script) or "en"
-    return "en"
+    if not _ft_ready and not _ft_error:
+        try:
+            os.makedirs(os.environ["FTLANG_CACHE"], exist_ok=True)
+            from ftlangdetect import detect as _detect  # noqa: F401
+
+            _ = _detect
+            _ft_ready = True
+        except Exception as e:
+            _ft_error = str(e)
+            _progress(f"fastText unavailable: {_ft_error}")
+    if not _ft_ready:
+        return "en"
+    try:
+        from ftlangdetect import detect
+
+        result = detect(text=sample, low_memory=True)
+        lang = normalize_lang(result.get("lang") if isinstance(result, dict) else result)
+        return lang or "en"
+    except Exception:
+        return "en"
 
 
 def split_by_script(text: str) -> list[dict]:
@@ -208,15 +243,32 @@ def resolve_segments(text: str, do_split: bool) -> list[dict]:
     return merged
 
 
-def is_hash_garbage(text: str) -> bool:
-    t = re.sub(r"\s+", "", str(text or ""))
-    if len(t) < 4:
-        return False
-    hashes = t.count("#")
-    if hashes >= 4 and hashes / len(t) >= 0.45:
+def _symbol_wall(text: str, symbol: str) -> bool:
+    raw = str(text or "")
+    compact = re.sub(r"\s+", "", raw)
+    if len(compact) >= 4:
+        n = compact.count(symbol)
+        if n >= 4 and n / len(compact) >= 0.45:
+            return True
+    if symbol * 12 in compact:
         return True
-    spaced = str(text or "").strip()
-    return spaced.count("#") >= 8 and spaced.count("#") >= max(1, len(re.sub(r"[\s#]", "", spaced))) * 2
+    spaced = raw.count(symbol)
+    other = len(re.sub(r"[\s" + re.escape(symbol) + r"]", "", raw))
+    return spaced >= 8 and spaced >= max(1, other) * 2
+
+
+def is_hash_garbage(text: str, original: str = "") -> bool:
+    """Argos en→zh on Chinese often hallucinates walls of '#' or '='."""
+    raw = str(text or "")
+    if _symbol_wall(raw, "#") or _symbol_wall(raw, "="):
+        return True
+    if not original:
+        return False
+    src_cjk = len(re.findall(r"[\u3400-\u9fff]", original))
+    out_cjk = len(re.findall(r"[\u3400-\u9fff]", raw))
+    if src_cjk >= 8 and out_cjk < src_cjk * 0.3 and raw.count("=") >= 2:
+        return True
+    return False
 
 
 def get_model(from_code: str, to_code: str):
@@ -245,8 +297,11 @@ def argos_raw(q: str, src: str, tgt: str) -> str:
     except ValueError:
         pass
     if src != "en" and tgt != "en":
-        mid = get_model(src, "en").translate(q)
-        return get_model("en", tgt).translate(mid)
+        try:
+            mid = get_model(src, "en").translate(q)
+            return get_model("en", tgt).translate(mid)
+        except ValueError:
+            pass
     raise ValueError(f"Language pair {src} -> {tgt} not installed.")
 
 
@@ -271,13 +326,13 @@ def translate_once(q: str, source: str, target: str) -> str:
     if src == tgt or not str(q or "").strip():
         return q
     out = argos_raw(q, src, tgt)
-    if not is_hash_garbage(out):
+    if not is_hash_garbage(out, q):
         return out
     retry_src = detect_lang(q)
     if retry_src and retry_src != src and retry_src != tgt:
         try:
             retry = argos_raw(q, retry_src, tgt)
-            if not is_hash_garbage(retry):
+            if not is_hash_garbage(retry, q):
                 return retry
         except ValueError:
             pass
@@ -306,7 +361,7 @@ def translate_text(q: str, source: Optional[str], target: str, do_split: bool = 
             continue
         pieces.append(translate_once(chunk, src, tgt))
     joined = "".join(pieces)
-    if is_hash_garbage(joined):
+    if is_hash_garbage(joined, text):
         return {"translatedText": text, "detectedSource": detected, "segments": len(segs)}
     return {"translatedText": joined, "detectedSource": detected, "segments": len(segs)}
 
@@ -432,10 +487,15 @@ def handle(msg: dict) -> dict:
             if not isinstance(it, dict):
                 continue
             q = str(it.get("q") or "")
-            src = it.get("source", default_src)
-            tgt = it.get("target", default_tgt)
+            src = it.get("source")
+            if src is None:
+                src = default_src
+            tgt = it.get("target")
+            if tgt is None:
+                tgt = default_tgt
+            tgt = normalize_lang(tgt) or normalize_lang(default_tgt)
             sp = default_split if it.get("split") is None else bool(it.get("split"))
-            out = translate_text(q, src, str(tgt or ""), do_split=sp)
+            out = translate_text(q, src, tgt, do_split=sp)
             row = {
                 "translatedText": out["translatedText"],
                 "detectedSource": out["detectedSource"],
