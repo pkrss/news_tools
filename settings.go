@@ -21,6 +21,24 @@ type CorsTempBlock struct {
 	Until int64  `json:"until"`
 }
 
+const (
+	defaultTranslateMaxCachedModels = 3
+	defaultTTSMaxCachedModels       = 4
+	defaultTTSNumThreads            = 2
+	maxWorkerCacheModels            = 32
+	maxWorkerThreads                = 32
+)
+
+func clampWorkerValue(v, def, max int) int {
+	if v <= 0 {
+		return def
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
 type Settings struct {
 	APIPrefix                   string          `json:"apiPrefix"`
 	APIKey                      string          `json:"apiKey"`
@@ -34,8 +52,11 @@ type Settings struct {
 	CorsAPIKeyEnabled           bool            `json:"corsApiKeyEnabled"`
 	TranslateEnabled            bool            `json:"translateEnabled"`
 	TranslateAPIKeyEnabled      bool            `json:"translateApiKeyEnabled"`
+	TranslateMaxCachedModels    int             `json:"translateMaxCachedModels"`
 	TTSEnabled                  bool            `json:"ttsEnabled"`
 	TTSAPIKeyEnabled            bool            `json:"ttsApiKeyEnabled"`
+	TTSMaxCachedModels          int             `json:"ttsMaxCachedModels"`
+	TTSNumThreads               int             `json:"ttsNumThreads"`
 	OpenBBEnabled               bool            `json:"openbbEnabled"`
 	OpenBBAPIKeyEnabled         bool            `json:"openbbApiKeyEnabled"`
 	OpenBBAPIURL                string          `json:"openbbApiUrl"`
@@ -131,8 +152,11 @@ func defaultSettings() Settings {
 		CorsAPIKeyEnabled:           true,
 		TranslateEnabled:            true,
 		TranslateAPIKeyEnabled:      true,
+		TranslateMaxCachedModels:    defaultTranslateMaxCachedModels,
 		TTSEnabled:                  true,
 		TTSAPIKeyEnabled:            false,
+		TTSMaxCachedModels:          defaultTTSMaxCachedModels,
+		TTSNumThreads:               defaultTTSNumThreads,
 		OpenBBEnabled:               false,
 		OpenBBAPIKeyEnabled:         true,
 		OpenBBAPIURL:                defaultOpenBBAPIURL,
@@ -240,6 +264,9 @@ func normalizeSettings(s Settings) Settings {
 	out.CorsBlockServerErrorList = normalizeTempBlocks(out.CorsBlockServerErrorList)
 	out.CorsBlockHumanFailList = normalizeTempBlocks(out.CorsBlockHumanFailList)
 	out.CorsAllowedDomains = normalizeCorsDomainList(out.CorsAllowedDomains)
+	out.TranslateMaxCachedModels = clampWorkerValue(out.TranslateMaxCachedModels, defaultTranslateMaxCachedModels, maxWorkerCacheModels)
+	out.TTSMaxCachedModels = clampWorkerValue(out.TTSMaxCachedModels, defaultTTSMaxCachedModels, maxWorkerCacheModels)
+	out.TTSNumThreads = clampWorkerValue(out.TTSNumThreads, defaultTTSNumThreads, maxWorkerThreads)
 	if out.AutoFetchBatchLimit <= 0 {
 		out.AutoFetchBatchLimit = 10
 	}
@@ -636,12 +663,24 @@ func newSettingsStore() *settingsStore {
 			s.TranslateAPIKeyEnabled = true
 			dirty = true
 		}
+		if _, has := raw["translateMaxCachedModels"]; !has {
+			s.TranslateMaxCachedModels = defaultTranslateMaxCachedModels
+			dirty = true
+		}
 		if _, has := raw["ttsEnabled"]; !has {
 			s.TTSEnabled = true
 			dirty = true
 		}
 		if _, has := raw["ttsApiKeyEnabled"]; !has {
 			s.TTSAPIKeyEnabled = false
+			dirty = true
+		}
+		if _, has := raw["ttsMaxCachedModels"]; !has {
+			s.TTSMaxCachedModels = defaultTTSMaxCachedModels
+			dirty = true
+		}
+		if _, has := raw["ttsNumThreads"]; !has {
+			s.TTSNumThreads = defaultTTSNumThreads
 			dirty = true
 		}
 		if _, has := raw["openbbEnabled"]; !has {
@@ -822,8 +861,11 @@ func (s Settings) summary() string {
 		"corsApiKey=" + strconv.FormatBool(s.CorsAPIKeyEnabled),
 		"translateEnabled=" + strconv.FormatBool(s.TranslateEnabled),
 		"translateApiKey=" + strconv.FormatBool(s.TranslateAPIKeyEnabled),
+		"translateMaxCached=" + strconv.Itoa(s.TranslateMaxCachedModels),
 		"ttsEnabled=" + strconv.FormatBool(s.TTSEnabled),
 		"ttsApiKey=" + strconv.FormatBool(s.TTSAPIKeyEnabled),
+		"ttsMaxCached=" + strconv.Itoa(s.TTSMaxCachedModels),
+		"ttsNumThreads=" + strconv.Itoa(s.TTSNumThreads),
 		"openbbEnabled=" + strconv.FormatBool(s.OpenBBEnabled),
 		"openbbApiKey=" + strconv.FormatBool(s.OpenBBAPIKeyEnabled),
 		"openbbApiUrl=" + s.OpenBBAPIURL,

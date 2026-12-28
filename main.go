@@ -115,10 +115,20 @@ func handleSettings(w http.ResponseWriter, r *http.Request) {
 		prev := appSettings.get()
 		saved := appSettings.set(s)
 		appLogs.Emit("info", "settings", saved.summary())
-		if prev.ProxyEnabled != saved.ProxyEnabled || prev.ProxyURL != saved.ProxyURL {
+		proxyChanged := prev.ProxyEnabled != saved.ProxyEnabled || prev.ProxyURL != saved.ProxyURL
+		if proxyChanged || prev.TranslateMaxCachedModels != saved.TranslateMaxCachedModels {
 			appArgos.mu.Lock()
 			appArgos.closeLocked()
 			appArgos.mu.Unlock()
+		}
+		if proxyChanged || prev.TTSMaxCachedModels != saved.TTSMaxCachedModels || prev.TTSNumThreads != saved.TTSNumThreads {
+			sherpaWorkerMu.Lock()
+			if sherpaWorker != nil {
+				sherpaWorker.mu.Lock()
+				sherpaWorker.closeLocked()
+				sherpaWorker.mu.Unlock()
+			}
+			sherpaWorkerMu.Unlock()
 		}
 		writeJSON(w, http.StatusOK, saved)
 	default:

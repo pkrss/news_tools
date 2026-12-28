@@ -54,7 +54,7 @@ sudo apt-get update && sudo apt-get install -y espeak-ng
 - Sherpa voice models live under `~/.local/share/pkrss-helper/sherpa`; legacy `~/.local/share/pkrss-helper/kokoro` models are still detected
 - Delete only removes helper-managed installs under `~/.local/share/pkrss-helper/` (or `%LOCALAPPDATA%\pkrss-helper` on Windows)
 
-The control panel at `/` shows engine status and managed Install/Delete.
+The control panel at `/` shows engine status and managed Install/Delete. Sherpa-onnx model cache size (default **4**) and thread count (default **2**) are configurable on the TTS tab; changes restart the worker.
 
 ## TTS for news
 
@@ -78,7 +78,7 @@ python3 -m venv ~/.local/share/pkrss-helper/argos-venv
 ~/.local/share/pkrss-helper/argos-venv/bin/pip install -U pip argostranslate fasttext-langdetect
 ```
 
-Then install packs from the control panel (at least `en_zh` / `zh_en`).
+Then install packs from the control panel (at least `en_zh` / `zh_en`). The Argos model cache size in memory defaults to **3** and is configurable on the Translate tab; changes restart the worker.
 
 News: Tools → Translate → **Argos-translate online** (served by this helper). API:
 

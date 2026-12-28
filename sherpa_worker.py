@@ -27,8 +27,14 @@ try:
 except Exception:  # pragma: no cover
     phonemize_espeak = None  # type: ignore
 
-MAX_CACHED = int(os.environ.get("SHERPATTS_MAX_CACHED", "4"))
-NUM_THREADS = int(os.environ.get("SHERPATTS_NUM_THREADS", "2"))
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, "") or default))
+    except ValueError:
+        return default
+
+MAX_CACHED = _env_int("SHERPATTS_MAX_CACHED", 4)
+NUM_THREADS = _env_int("SHERPATTS_NUM_THREADS", 2)
 MAX_CHARS = int(os.environ.get("SHERPATTS_MAX_CHARS", "4000"))
 
 _cache: "OrderedDict[str, tuple[Any, dict[str, Any]]]" = OrderedDict()

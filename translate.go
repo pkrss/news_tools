@@ -157,6 +157,10 @@ func clipTranslateText(s string) string {
 	return s
 }
 
+func argosMaxCachedModels() int {
+	return clampWorkerValue(appSettings.get().TranslateMaxCachedModels, defaultTranslateMaxCachedModels, maxWorkerCacheModels)
+}
+
 func (w *argosWorker) closeLocked() {
 	if w.stdin != nil {
 		_ = w.stdin.Close()
@@ -185,6 +189,9 @@ func (w *argosWorker) ensureLocked() error {
 	}
 	cmd := exec.Command(py, "-u", argosWorkerPath())
 	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+	if rawCache := os.Getenv("ARGOS_MAX_CACHED"); rawCache == "" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("ARGOS_MAX_CACHED=%d", argosMaxCachedModels()))
+	}
 	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

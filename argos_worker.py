@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from collections import OrderedDict
 from typing import Any, Optional
 
 os.environ.setdefault("FTLANG_CACHE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
@@ -13,7 +14,8 @@ os.environ.setdefault("FTLANG_CACHE", os.path.join(os.path.dirname(os.path.abspa
 _TRAD_CHARS = set("國語體們來時東車門開關風發與對過從點這還為說經會應關廣長條見書後當麼齊")
 _SENT_SPLIT_RE = re.compile(r"(?<=[\.\!\?\n。！？；;])\s+")
 _NON_LATIN = frozenset({"zh", "zt", "ja", "ko", "ru", "ar", "he", "th", "hi", "el"})
-_model_cache: dict[str, Any] = {}
+_model_cache: "OrderedDict[str, Any]" = OrderedDict()
+ARGOS_MAX_CACHED = max(1, int(os.environ.get("ARGOS_MAX_CACHED", "3") or "3"))
 _ft_ready = False
 _ft_error: Optional[str] = None
 
@@ -318,6 +320,7 @@ def get_model(from_code: str, to_code: str):
 
     key = f"{from_code}->{to_code}"
     if key in _model_cache:
+        _model_cache.move_to_end(key)
         return _model_cache[key]
     langs = tr.get_installed_languages()
     from_lang = next((l for l in langs if l.code == from_code), None)
@@ -327,9 +330,12 @@ def get_model(from_code: str, to_code: str):
     translation = from_lang.get_translation(to_lang)
     if not translation:
         raise ValueError(f"Language pair {from_code} -> {to_code} not installed.")
-    if len(_model_cache) >= 4:
-        _model_cache.pop(next(iter(_model_cache)))
+    if len(_model_cache) >= ARGOS_MAX_CACHED:
+        _model_cache.popitem(last=False)
     _model_cache[key] = translation
+    _model_cache.move_to_end(key)
+    while len(_model_cache) > ARGOS_MAX_CACHED:
+        _model_cache.popitem(last=False)
     return translation
 
 

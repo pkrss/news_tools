@@ -460,6 +460,14 @@ func sherpaResolvePython() string {
 	return ""
 }
 
+func sherpaMaxCachedModels() int {
+	return clampWorkerValue(appSettings.get().TTSMaxCachedModels, defaultTTSMaxCachedModels, maxWorkerCacheModels)
+}
+
+func sherpaNumThreads() int {
+	return clampWorkerValue(appSettings.get().TTSNumThreads, defaultTTSNumThreads, maxWorkerThreads)
+}
+
 func (w *sherpaWorkerProcess) closeLocked() {
 	if w.stdin != nil {
 		_ = w.stdin.Close()
@@ -488,6 +496,12 @@ func (w *sherpaWorkerProcess) ensureLocked() error {
 	}
 	cmd := exec.Command(py, "-u", sherpaWorkerPath())
 	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+	if os.Getenv("SHERPATTS_MAX_CACHED") == "" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("SHERPATTS_MAX_CACHED=%d", sherpaMaxCachedModels()))
+	}
+	if os.Getenv("SHERPATTS_NUM_THREADS") == "" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("SHERPATTS_NUM_THREADS=%d", sherpaNumThreads()))
+	}
 	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

@@ -12,6 +12,27 @@ func TestDefaultTTSAPIKeyDisabled(t *testing.T) {
 	}
 }
 
+func TestWorkerSettingsDefaultsAndNormalization(t *testing.T) {
+	s := defaultSettings()
+	if s.TranslateMaxCachedModels != 3 {
+		t.Fatalf("TranslateMaxCachedModels default = %d, want 3", s.TranslateMaxCachedModels)
+	}
+	if s.TTSMaxCachedModels != 4 {
+		t.Fatalf("TTSMaxCachedModels default = %d, want 4", s.TTSMaxCachedModels)
+	}
+	if s.TTSNumThreads != 2 {
+		t.Fatalf("TTSNumThreads default = %d, want 2", s.TTSNumThreads)
+	}
+	n := normalizeSettings(Settings{})
+	if n.TranslateMaxCachedModels != 3 || n.TTSMaxCachedModels != 4 || n.TTSNumThreads != 2 {
+		t.Fatalf("normalizeSettings defaults = %+v", n)
+	}
+	c := normalizeSettings(Settings{TranslateMaxCachedModels: 999, TTSMaxCachedModels: 999, TTSNumThreads: 999})
+	if c.TranslateMaxCachedModels != maxWorkerCacheModels || c.TTSMaxCachedModels != maxWorkerCacheModels || c.TTSNumThreads != maxWorkerThreads {
+		t.Fatalf("normalizeSettings clamps = %+v", c)
+	}
+}
+
 func TestSherpaCatalogIncludesOldAndKokoro(t *testing.T) {
 	seen := map[string]bool{}
 	for _, v := range curatedSherpaVoices {

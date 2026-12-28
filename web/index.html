@@ -799,6 +799,17 @@
     <details class="fold" open>
       <summary>TTS engines</summary>
       <p class="hint">Recommended engines for this OS. Network audio for news needs an engine that can export WAV (eSpeak NG, Piper, or Sherpa-onnx). Use Install for Piper and Sherpa-onnx; Delete only removes helper-managed installs.</p>
+      <div class="grid2" style="margin-bottom:0.75rem">
+        <div class="field">
+          <label for="ttsMaxCachedModels">Max cached models in memory</label>
+          <input type="number" id="ttsMaxCachedModels" min="1" max="32" step="1" value="4" />
+        </div>
+        <div class="field">
+          <label for="ttsNumThreads">Threads</label>
+          <input type="number" id="ttsNumThreads" min="1" max="32" step="1" value="2" />
+        </div>
+      </div>
+      <p class="hint">Applies to the Sherpa-onnx worker. Defaults: 4 cached models, 2 threads. Changes restart the worker.</p>
       <div class="engine-list" id="engineList"></div>
       <p class="hint" id="audioEngineHint"></p>
       <div class="actions">
@@ -942,6 +953,11 @@
     <details class="fold" open>
       <summary>Translate engine</summary>
       <p class="hint">Install a Python venv with Argos Translate, then download language packs. Requires <code>python3</code> on PATH.</p>
+      <div class="field" style="max-width:22rem">
+        <label for="translateMaxCachedModels">Max cached models in memory</label>
+        <input type="number" id="translateMaxCachedModels" min="1" max="32" step="1" value="3" />
+      </div>
+      <p class="hint">Default: 3. Changes restart the Argos worker.</p>
       <div class="engine-list" id="trEngineList"></div>
       <p class="hint" id="trEngineHint"></p>
       <div class="actions">
@@ -2163,8 +2179,17 @@
       if (typeof s.corsApiKeyEnabled === "boolean") $("corsApiKeyEnabled").checked = s.corsApiKeyEnabled;
       if (typeof s.translateEnabled === "boolean") $("translateEnabled").checked = s.translateEnabled;
       if (typeof s.translateApiKeyEnabled === "boolean") $("translateApiKeyEnabled").checked = s.translateApiKeyEnabled;
+      if (typeof s.translateMaxCachedModels === "number" && s.translateMaxCachedModels > 0) {
+        $("translateMaxCachedModels").value = String(s.translateMaxCachedModels);
+      }
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
       if (typeof s.ttsApiKeyEnabled === "boolean") $("ttsApiKeyEnabled").checked = s.ttsApiKeyEnabled;
+      if (typeof s.ttsMaxCachedModels === "number" && s.ttsMaxCachedModels > 0) {
+        $("ttsMaxCachedModels").value = String(s.ttsMaxCachedModels);
+      }
+      if (typeof s.ttsNumThreads === "number" && s.ttsNumThreads > 0) {
+        $("ttsNumThreads").value = String(s.ttsNumThreads);
+      }
       if (typeof s.openbbEnabled === "boolean") $("openbbEnabled").checked = s.openbbEnabled;
       if (typeof s.openbbApiKeyEnabled === "boolean") $("openbbApiKeyEnabled").checked = s.openbbApiKeyEnabled;
       if (typeof s.openbbApiUrl === "string" && $("openbbApiUrl")) $("openbbApiUrl").value = s.openbbApiUrl;
@@ -2316,6 +2341,9 @@
       const fetchInterval = parseInt($("autoFetchIntervalMin").value, 10);
       const faultTol = parseInt($("autoFetchFaultTolerance").value, 10);
       const histLimit = parseInt($("autoFetchHistoryLimit").value, 10);
+      const trMaxCached = parseInt($("translateMaxCachedModels").value, 10);
+      const ttsMaxCached = parseInt($("ttsMaxCachedModels").value, 10);
+      const ttsThreads = parseInt($("ttsNumThreads").value, 10);
       const humanOK = capFeature(lastCapabilities, "humanChallenge").supported !== false;
       const lyricsOK = capFeature(lastCapabilities, "lyricsOverlay").supported !== false;
       return {
@@ -2333,8 +2361,20 @@
         corsApiKeyEnabled: !!$("corsApiKeyEnabled").checked,
         translateEnabled: !!$("translateEnabled").checked,
         translateApiKeyEnabled: !!$("translateApiKeyEnabled").checked,
+        translateMaxCachedModels: (() => {
+          const n = Number.isFinite(trMaxCached) && trMaxCached > 0 ? trMaxCached : 3;
+          return Math.min(n, 32);
+        })(),
         ttsEnabled: !!$("ttsEnabled").checked,
         ttsApiKeyEnabled: !!$("ttsApiKeyEnabled").checked,
+        ttsMaxCachedModels: (() => {
+          const n = Number.isFinite(ttsMaxCached) && ttsMaxCached > 0 ? ttsMaxCached : 4;
+          return Math.min(n, 32);
+        })(),
+        ttsNumThreads: (() => {
+          const n = Number.isFinite(ttsThreads) && ttsThreads > 0 ? ttsThreads : 2;
+          return Math.min(n, 32);
+        })(),
         openbbEnabled: !!$("openbbEnabled").checked,
         openbbApiKeyEnabled: !!$("openbbApiKeyEnabled").checked,
         openbbApiUrl: ($("openbbApiUrl") && $("openbbApiUrl").value || "").trim(),
@@ -3159,8 +3199,11 @@
     $("corsApiKeyEnabled").addEventListener("change", saveSettings);
     $("translateEnabled").addEventListener("change", () => { syncServiceApiKeyFields(); saveSettings(); });
     $("translateApiKeyEnabled").addEventListener("change", saveSettings);
+    $("translateMaxCachedModels").addEventListener("change", saveSettings);
     $("ttsEnabled").addEventListener("change", () => { syncServiceApiKeyFields(); saveSettings(); });
     $("ttsApiKeyEnabled").addEventListener("change", saveSettings);
+    $("ttsMaxCachedModels").addEventListener("change", saveSettings);
+    $("ttsNumThreads").addEventListener("change", saveSettings);
     function bridgeManageIds(kind) {
       return kind === "openbb"
         ? {
