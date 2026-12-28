@@ -31,9 +31,31 @@ var (
 	appRate      = newRateLimiter()
 )
 
+func corsOriginDeniedResponse(w http.ResponseWriter, r *http.Request, origin string) {
+	logClient(r, "warn", "settings", "origin rejected "+r.Method+" "+r.URL.Path+" · "+origin)
+	writeJSON(w, http.StatusForbidden, map[string]any{
+		"error":   "origin_forbidden",
+		"message": "cross-origin request blocked by allowed domains",
+		"origin":  origin,
+	})
+}
+
 func withCORS(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		s := appSettings.get()
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		w.Header().Add("Vary", "Origin")
+		if s.CorsAllowedDomainsEnabled {
+			if !corsOriginAllowed(r, s) {
+				corsOriginDeniedResponse(w, r, origin)
+				return
+			}
+			if origin != "" {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+			}
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		// Chrome Private Network Access: https://news.pkrss.com → http://127.0.0.1

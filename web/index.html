@@ -1022,6 +1022,21 @@
         <label for="ipWhitelist">Allowed addresses</label>
         <textarea id="ipWhitelist" class="host-list" placeholder="192.168.1.0/24&#10;2001:db8::/32" spellcheck="false" disabled></textarea>
       </div>
+      <p class="hint">Cross-origin domain allowlist for this panel and every API. Off by default (all origins). Enable it and list one domain per line; <code>pkrss.com</code> allows <code>pkrss.com</code> and any <code>*.pkrss.com</code>. Requests without an <code>Origin</code> header and same-origin requests stay allowed.</p>
+      <div class="row">
+        <div>
+          <label for="corsAllowedDomainsEnabled">Allowed domains</label>
+          <span class="desc">Allow only listed browser origins; every other cross-origin request is blocked.</span>
+        </div>
+        <label class="switch" title="Toggle allowed domains">
+          <input type="checkbox" id="corsAllowedDomainsEnabled" />
+          <span></span>
+        </label>
+      </div>
+      <div class="field" style="margin-top:0.85rem">
+        <label for="corsAllowedDomains">Authorized domains</label>
+        <textarea id="corsAllowedDomains" class="host-list" placeholder="pkrss.com" spellcheck="false" disabled></textarea>
+      </div>
       <div class="actions">
         <button type="button" id="saveBasicBtn">Save</button>
       </div>
@@ -2082,6 +2097,8 @@
       if (typeof s.ipWhitelistEnabled === "boolean") $("ipWhitelistEnabled").checked = s.ipWhitelistEnabled;
       if (Array.isArray(s.ipBlacklist)) $("ipBlacklist").value = formatHostList(s.ipBlacklist);
       if (Array.isArray(s.ipWhitelist)) $("ipWhitelist").value = formatHostList(s.ipWhitelist);
+      if (typeof s.corsAllowedDomainsEnabled === "boolean") $("corsAllowedDomainsEnabled").checked = s.corsAllowedDomainsEnabled;
+      if (Array.isArray(s.corsAllowedDomains)) $("corsAllowedDomains").value = formatHostList(s.corsAllowedDomains);
       if (typeof s.corsEnabled === "boolean") $("corsEnabled").checked = s.corsEnabled;
       if (typeof s.translateEnabled === "boolean") $("translateEnabled").checked = s.translateEnabled;
       if (typeof s.ttsEnabled === "boolean") $("ttsEnabled").checked = s.ttsEnabled;
@@ -2244,6 +2261,8 @@
         ipWhitelistEnabled: !!$("ipWhitelistEnabled").checked,
         ipBlacklist: parseHostList($("ipBlacklist").value),
         ipWhitelist: parseHostList($("ipWhitelist").value),
+        corsAllowedDomainsEnabled: !!$("corsAllowedDomainsEnabled").checked,
+        corsAllowedDomains: parseHostList($("corsAllowedDomains").value),
         corsEnabled: !!$("corsEnabled").checked,
         translateEnabled: !!$("translateEnabled").checked,
         ttsEnabled: !!$("ttsEnabled").checked,
@@ -2370,6 +2389,7 @@
       const whiteOn = !!$("ipWhitelistEnabled").checked;
       $("ipBlacklist").disabled = !blackOn;
       $("ipWhitelist").disabled = !whiteOn;
+      $("corsAllowedDomains").disabled = !$("corsAllowedDomainsEnabled").checked;
     }
 
     function syncNetworkFields() {
@@ -2419,7 +2439,8 @@
       const ipMode = s.ipWhitelistEnabled
         ? `whitelist(${(s.ipWhitelist || []).length})`
         : (s.ipBlacklistEnabled ? `blacklist(${(s.ipBlacklist || []).length})` : "off");
-      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · ip=${ipMode} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled}/rsshub:${!!s.rsshubEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · autoFetch=${af} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
+      const originMode = s.corsAllowedDomainsEnabled ? `domains(${(s.corsAllowedDomains || []).length})` : "off";
+      log(`Settings saved: prefix=${s.apiPrefix || "(none)"} · apiKey=${s.apiKey ? "on" : "off"} · adminAuth=${authOn ? "on" : "off"} · ip=${ipMode} · origin=${originMode} · apis=cors:${s.corsEnabled !== false}/tr:${s.translateEnabled !== false}/tts:${s.ttsEnabled !== false}/openbb:${!!s.openbbEnabled}/rsshub:${!!s.rsshubEnabled} · cors=${corsMode} · blockServer=${bServer} · blockHuman=${bHuman} · autoFetch=${af} · rateLimit=${s.rateLimitEnabled ? s.rateLimitPerMinute + "/min" : "off"} · proxy=${s.proxyEnabled ? (s.proxyURL || "on") : "off"}`);
       if (needRelogin) {
         log("Admin auth enabled — reload to sign in");
         location.reload();
@@ -2970,6 +2991,7 @@
       if ($("ipWhitelistEnabled").checked) $("ipBlacklistEnabled").checked = false;
       syncIPAccessFields();
     });
+    $("corsAllowedDomainsEnabled").addEventListener("change", syncIPAccessFields);
     if ($("apiBase")) {
       $("apiBase").addEventListener("input", () => { refreshNewsURLs(); });
       $("apiBase").addEventListener("change", () => {

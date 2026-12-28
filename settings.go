@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -56,6 +58,8 @@ type Settings struct {
 	CorsBlockHumanFailEnabled   bool            `json:"corsBlockHumanFailEnabled"`
 	CorsBlockHumanFailHours     int             `json:"corsBlockHumanFailHours"`
 	CorsBlockHumanFailList      []CorsTempBlock `json:"corsBlockHumanFailList"`
+	CorsAllowedDomainsEnabled   bool            `json:"corsAllowedDomainsEnabled"`
+	CorsAllowedDomains          []string        `json:"corsAllowedDomains"`
 	AutoFetchEnabled            bool            `json:"autoFetchEnabled"`
 	AutoFetchRecordAPI          bool            `json:"autoFetchRecordAPI"`
 	AutoFetchBatchLimit         int             `json:"autoFetchBatchLimit"`
@@ -146,6 +150,8 @@ func defaultSettings() Settings {
 		CorsBlockHumanFailEnabled:   humanOK,
 		CorsBlockHumanFailHours:     72,
 		CorsBlockHumanFailList:      nil,
+		CorsAllowedDomainsEnabled:   false,
+		CorsAllowedDomains:          nil,
 		AutoFetchEnabled:            false,
 		AutoFetchRecordAPI:          true,
 		AutoFetchBatchLimit:         10,
@@ -223,6 +229,7 @@ func normalizeSettings(s Settings) Settings {
 	out.CorsBlockHumanFailHours = clampBlockHours(out.CorsBlockHumanFailHours)
 	out.CorsBlockServerErrorList = normalizeTempBlocks(out.CorsBlockServerErrorList)
 	out.CorsBlockHumanFailList = normalizeTempBlocks(out.CorsBlockHumanFailList)
+	out.CorsAllowedDomains = normalizeCorsDomainList(out.CorsAllowedDomains)
 	if out.AutoFetchBatchLimit <= 0 {
 		out.AutoFetchBatchLimit = 10
 	}
@@ -289,6 +296,97 @@ func normalizeSettings(s Settings) Settings {
 		out.RSSHubLastUpdateAt = 0
 	}
 	return out
+}
+
+// canonicalCorsDomain normalizes one allowed origin domain (wildcards, scheme, port, and path stripped).
+func canonicalCorsDomain(raw string) (string, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || strings.HasPrefix(s, "#") {
+		return "", false
+	}
+	s = strings.TrimPrefix(s, "*.")
+	if strings.Contains(s, "*") {
+		return "", false
+	}
+	if strings.Contains(s, "://") {
+		u, err := url.Parse(s)
+		if err != nil {
+			return "", false
+		}
+		s = u.Hostname()
+	} else {
+		if i := strings.IndexAny(s, "/?#"); i >= 0 {
+			s = s[:i]
+		}
+		if h, _, err := net.SplitHostPort(s); err == nil {
+			s = h
+		}
+		s = unwrapIPBrackets(s)
+	}
+	s = strings.TrimSuffix(strings.TrimSpace(s), ".")
+	if s == "" {
+		return "", false
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return v4.String(), true
+		}
+		return ip.String(), true
+	}
+	if strings.ContainsAny(s, " \t\r\n*/?#@:[]\\") || strings.Contains(s, "..") {
+		return "", false
+	}
+	return s, true
+}
+
+func normalizeCorsDomainList(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	seen := make(map[string]struct{}, len(list))
+	for _, raw := range list {
+		d, ok := canonicalCorsDomain(raw)
+		if !ok {
+			continue
+		}
+		if _, dup := seen[d]; dup {
+			continue
+		}
+		seen[d] = struct{}{}
+		out = append(out, d)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// corsOriginAllowed reports whether a browser Origin may call the service.
+// Requests without Origin and same-origin requests are always allowed.
+func corsOriginAllowed(r *http.Request, s Settings) bool {
+	if !s.CorsAllowedDomainsEnabled {
+		return true
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	host, ok := canonicalCorsDomain(u.Hostname())
+	if !ok {
+		return false
+	}
+	return hostMatchesList(host, s.CorsAllowedDomains)
 }
 
 // hostMatchesList reports whether host matches any entry (exact or subdomain of entry).
@@ -470,6 +568,10 @@ func newSettingsStore() *settingsStore {
 		}
 		if _, has := raw["corsBlockHumanFailEnabled"]; !has {
 			s.CorsBlockHumanFailEnabled = humanChallengeOK()
+			dirty = true
+		}
+		if _, has := raw["corsAllowedDomainsEnabled"]; !has {
+			s.CorsAllowedDomainsEnabled = false
 			dirty = true
 		}
 		if _, has := raw["chromeFetchAfterChallenge"]; !has {
@@ -717,6 +819,9 @@ func (s Settings) summary() string {
 	}
 	if s.CorsBlockHumanFailEnabled {
 		parts = append(parts, "blockHumanFail="+strconv.Itoa(len(s.CorsBlockHumanFailList))+"@"+strconv.Itoa(s.CorsBlockHumanFailHours)+"h")
+	}
+	if s.CorsAllowedDomainsEnabled {
+		parts = append(parts, "corsAllowedDomains="+strconv.Itoa(len(s.CorsAllowedDomains)))
 	}
 	parts = append(parts, "autoFetch="+strconv.FormatBool(s.AutoFetchEnabled))
 	if s.AutoFetchEnabled {

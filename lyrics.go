@@ -217,7 +217,7 @@ func handleLyrics(w http.ResponseWriter, r *http.Request) {
 }
 
 var lyricsWSUpgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
+	CheckOrigin: func(r *http.Request) bool { return corsOriginAllowed(r, appSettings.get()) },
 }
 
 func handleLyricsWS(w http.ResponseWriter, r *http.Request) {

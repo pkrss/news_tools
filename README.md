@@ -159,3 +159,5 @@ When **Basic → Security** has a non-empty username or password, the control pa
 | `/lyrics` | GET/POST | Desktop lyrics state; POST `{action:"show"\|"update"\|"hide", title, line, lineTr, text, charIndex, charLen}` |
 | `/lyrics/ws` | WS | Live lyrics stream for the overlay window |
 | `/lyrics-overlay.html` | GET | Transparent karaoke overlay (Chrome `--app` window) |
+
+**Basic → Security → Allowed domains** restricts browser cross-origin requests when enabled (off by default). List one domain per line; `pkrss.com` allows `pkrss.com` and any `*.pkrss.com`. Requests without an `Origin` header and same-origin requests stay allowed. Disallowed origins get `403` (`origin_forbidden`).
