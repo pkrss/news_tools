@@ -11,6 +11,9 @@ from collections import OrderedDict
 from typing import Any, Optional
 
 os.environ.setdefault("FTLANG_CACHE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
+# Argos defaults (batch 32 tokens, beam 4) serialize long articles; override unless the user set them.
+os.environ.setdefault("ARGOS_BATCH_SIZE", "4096")
+os.environ.setdefault("ARGOS_BEAM_SIZE", "2")
 socket.setdefaulttimeout(120)
 
 _TRAD_CHARS = set("國語體們來時東車門開關風發與對過從點這還為說經會應關廣長條見書後當麼齊")

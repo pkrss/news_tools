@@ -176,6 +176,12 @@ func argosCmdEnv() []string {
 		}
 		env = append(env, fmt.Sprintf("ARGOS_INTRA_THREADS=%d", n))
 	}
+	if os.Getenv("ARGOS_BATCH_SIZE") == "" {
+		env = append(env, "ARGOS_BATCH_SIZE=4096")
+	}
+	if os.Getenv("ARGOS_BEAM_SIZE") == "" {
+		env = append(env, "ARGOS_BEAM_SIZE=2")
+	}
 	return append(env, appSettings.get().proxyEnvVars()...)
 }
 
