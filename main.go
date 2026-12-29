@@ -480,6 +480,7 @@ func main() {
 	appAutoFetch.start()
 	appAutoFetch.onSettings(appSettings.get())
 	go startBridgeAutostart()
+	go warmupSherpaTTS()
 	startRSSHubAutoUpdate()
 
 	log.Printf("pkrss-local-helper listening on http://%s", addr)

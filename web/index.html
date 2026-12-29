@@ -806,10 +806,10 @@
         </div>
         <div class="field">
           <label for="ttsNumThreads">Threads</label>
-          <input type="number" id="ttsNumThreads" min="1" max="32" step="1" value="2" />
+          <input type="number" id="ttsNumThreads" min="0" max="32" step="1" value="0" />
         </div>
       </div>
-      <p class="hint">Applies to the Sherpa-onnx worker. Defaults: 4 cached models, 2 threads. Changes restart the worker.</p>
+      <p class="hint">Applies to the Sherpa-onnx worker. Defaults: 4 cached models, 0 threads (auto, half of CPU cores, max 8). Changes restart the worker.</p>
       <div class="engine-list" id="engineList"></div>
       <p class="hint" id="audioEngineHint"></p>
       <div class="actions">
@@ -2187,7 +2187,7 @@
       if (typeof s.ttsMaxCachedModels === "number" && s.ttsMaxCachedModels > 0) {
         $("ttsMaxCachedModels").value = String(s.ttsMaxCachedModels);
       }
-      if (typeof s.ttsNumThreads === "number" && s.ttsNumThreads > 0) {
+      if (typeof s.ttsNumThreads === "number" && s.ttsNumThreads >= 0) {
         $("ttsNumThreads").value = String(s.ttsNumThreads);
       }
       if (typeof s.openbbEnabled === "boolean") $("openbbEnabled").checked = s.openbbEnabled;
@@ -2372,7 +2372,7 @@
           return Math.min(n, 32);
         })(),
         ttsNumThreads: (() => {
-          const n = Number.isFinite(ttsThreads) && ttsThreads > 0 ? ttsThreads : 2;
+          const n = Number.isFinite(ttsThreads) && ttsThreads >= 0 ? ttsThreads : 0;
           return Math.min(n, 32);
         })(),
         openbbEnabled: !!$("openbbEnabled").checked,

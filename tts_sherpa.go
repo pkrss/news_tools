@@ -323,6 +323,7 @@ func installSherpaEngine() error {
 		return fmt.Errorf("pip: %w", err)
 	}
 	appLogs.Emit("info", "tts", "Sherpa Python engine installed at "+venv)
+	invalidateSherpaPythonCache()
 	return nil
 }
 
@@ -339,6 +340,7 @@ func removeSherpaEngine() error {
 	// Compatibility cleanup for the old CLI runtime directory.
 	_ = os.RemoveAll(filepath.Join(dataDir(), "sherpa-runtime"))
 	appLogs.Emit("info", "tts", "Managed Sherpa install removed")
+	invalidateSherpaPythonCache()
 	return nil
 }
 
@@ -600,11 +602,32 @@ func writeSherpaWorkerFile() error {
 	return os.WriteFile(path, sherpaWorkerPy, 0o644)
 }
 
+var (
+	sherpaPyCacheMu sync.Mutex
+	sherpaPyCache   = map[string]bool{}
+)
+
 func pythonHasSherpa(py string) bool {
 	if py == "" {
 		return false
 	}
-	return exec.Command(py, "-c", "import sherpa_onnx, numpy").Run() == nil
+	sherpaPyCacheMu.Lock()
+	if v, ok := sherpaPyCache[py]; ok {
+		sherpaPyCacheMu.Unlock()
+		return v
+	}
+	sherpaPyCacheMu.Unlock()
+	ok := exec.Command(py, "-c", "import sherpa_onnx, numpy").Run() == nil
+	sherpaPyCacheMu.Lock()
+	sherpaPyCache[py] = ok
+	sherpaPyCacheMu.Unlock()
+	return ok
+}
+
+func invalidateSherpaPythonCache() {
+	sherpaPyCacheMu.Lock()
+	sherpaPyCache = map[string]bool{}
+	sherpaPyCacheMu.Unlock()
 }
 
 func sherpaExternalPython() string {
@@ -643,8 +666,30 @@ func sherpaMaxCachedModels() int {
 	return clampWorkerValue(appSettings.get().TTSMaxCachedModels, defaultTTSMaxCachedModels, maxWorkerCacheModels)
 }
 
+func autoTTSThreads() int {
+	n := runtime.NumCPU()
+	if n < 1 {
+		n = 1
+	}
+	t := n / 2
+	if t < 1 {
+		t = 1
+	}
+	if n >= 2 && t < 2 {
+		t = 2
+	}
+	if t > 8 {
+		t = 8
+	}
+	return t
+}
+
 func sherpaNumThreads() int {
-	return clampWorkerValue(appSettings.get().TTSNumThreads, defaultTTSNumThreads, maxWorkerThreads)
+	n := clampTTSThreads(appSettings.get().TTSNumThreads)
+	if n <= 0 {
+		return autoTTSThreads()
+	}
+	return n
 }
 
 func (w *sherpaWorkerProcess) closeLocked() {
@@ -809,6 +854,27 @@ func synthesizeSherpaWAV(text, lang, voice string, rate float64, sid int, outPat
 		return spec.ID, err
 	}
 	return spec.ID, nil
+}
+
+func warmupSherpaTTS() {
+	if !appSettings.get().TTSEnabled {
+		return
+	}
+	if sherpaResolvePython() == "" || len(sherpaDiscoverModels()) == 0 {
+		return
+	}
+	dir, err := os.MkdirTemp("", "pkrss-tts-warm-*")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	out := filepath.Join(dir, "w.wav")
+	for _, lang := range []string{"en-US", "zh-CN"} {
+		if !sherpaReadyForRequest("", lang) {
+			continue
+		}
+		_, _ = synthesizeSherpaWAV("OK", lang, "", 1, 0, out)
+	}
 }
 
 // sherpaLangMatchScore prefers an exact regional match, then language base.

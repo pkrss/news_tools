@@ -22,12 +22,19 @@ func TestWorkerSettingsDefaultsAndNormalization(t *testing.T) {
 	if s.TTSMaxCachedModels != 4 {
 		t.Fatalf("TTSMaxCachedModels default = %d, want 4", s.TTSMaxCachedModels)
 	}
-	if s.TTSNumThreads != 2 {
-		t.Fatalf("TTSNumThreads default = %d, want 2", s.TTSNumThreads)
+	if s.TTSNumThreads != 0 {
+		t.Fatalf("TTSNumThreads default = %d, want 0 (auto)", s.TTSNumThreads)
 	}
 	n := normalizeSettings(Settings{})
-	if n.TranslateMaxCachedModels != 3 || n.TTSMaxCachedModels != 4 || n.TTSNumThreads != 2 {
+	if n.TranslateMaxCachedModels != 3 || n.TTSMaxCachedModels != 4 || n.TTSNumThreads != 0 {
 		t.Fatalf("normalizeSettings defaults = %+v", n)
+	}
+	keep := normalizeSettings(Settings{TTSNumThreads: 2})
+	if keep.TTSNumThreads != 2 {
+		t.Fatalf("explicit TTSNumThreads = %d, want 2", keep.TTSNumThreads)
+	}
+	if got := autoTTSThreads(); got < 1 || got > 8 {
+		t.Fatalf("autoTTSThreads = %d, want 1..8", got)
 	}
 	c := normalizeSettings(Settings{TranslateMaxCachedModels: 999, TTSMaxCachedModels: 999, TTSNumThreads: 999})
 	if c.TranslateMaxCachedModels != maxWorkerCacheModels || c.TTSMaxCachedModels != maxWorkerCacheModels || c.TTSNumThreads != maxWorkerThreads {

@@ -24,7 +24,7 @@ type CorsTempBlock struct {
 const (
 	defaultTranslateMaxCachedModels = 3
 	defaultTTSMaxCachedModels       = 4
-	defaultTTSNumThreads            = 2
+	defaultTTSNumThreads            = 0 // 0 = auto
 	maxWorkerCacheModels            = 32
 	maxWorkerThreads                = 32
 )
@@ -35,6 +35,16 @@ func clampWorkerValue(v, def, max int) int {
 	}
 	if v > max {
 		return max
+	}
+	return v
+}
+
+func clampTTSThreads(v int) int {
+	if v <= 0 {
+		return 0
+	}
+	if v > maxWorkerThreads {
+		return maxWorkerThreads
 	}
 	return v
 }
@@ -266,7 +276,7 @@ func normalizeSettings(s Settings) Settings {
 	out.CorsAllowedDomains = normalizeCorsDomainList(out.CorsAllowedDomains)
 	out.TranslateMaxCachedModels = clampWorkerValue(out.TranslateMaxCachedModels, defaultTranslateMaxCachedModels, maxWorkerCacheModels)
 	out.TTSMaxCachedModels = clampWorkerValue(out.TTSMaxCachedModels, defaultTTSMaxCachedModels, maxWorkerCacheModels)
-	out.TTSNumThreads = clampWorkerValue(out.TTSNumThreads, defaultTTSNumThreads, maxWorkerThreads)
+	out.TTSNumThreads = clampTTSThreads(out.TTSNumThreads)
 	if out.AutoFetchBatchLimit <= 0 {
 		out.AutoFetchBatchLimit = 10
 	}

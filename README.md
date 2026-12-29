@@ -54,7 +54,7 @@ sudo apt-get update && sudo apt-get install -y espeak-ng
 - Sherpa voice models live under `~/.local/share/pkrss-helper/sherpa`; legacy `~/.local/share/pkrss-helper/kokoro` models are still detected
 - Delete only removes helper-managed installs under `~/.local/share/pkrss-helper/` (or `%LOCALAPPDATA%\pkrss-helper` on Windows)
 
-The control panel at `/` shows engine status and managed Install/Delete. Sherpa-onnx model cache size (default **4**) and thread count (default **2**) are configurable on the TTS tab; changes restart the worker.
+The control panel at `/` shows engine status and managed Install/Delete. Sherpa-onnx model cache size (default **4**) and thread count (default **0** = auto, half of CPU cores, max 8) are configurable on the TTS tab; changes restart the worker.
 
 ## TTS for news
 
