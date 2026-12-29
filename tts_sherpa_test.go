@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -37,11 +39,58 @@ func TestSherpaCatalogIncludesOldAndKokoro(t *testing.T) {
 	seen := map[string]bool{}
 	for _, v := range curatedSherpaVoices {
 		seen[v.ID] = true
+		if v.Archive == "" && v.PiperHF == "" {
+			t.Errorf("%s has neither archive nor PiperHF", v.ID)
+		}
 	}
 	for _, id := range []string{"zh_CN-huayan-medium", "en_US-lessac-medium", "ja_JP-hi_fi_captain-medium", "kokoro-multi-lang-v1_0"} {
 		if !seen[id] {
 			t.Errorf("catalog missing %s", id)
 		}
+	}
+	spec, ok := sherpaVoiceSpecByID("ja_JP-hi_fi_captain-medium")
+	if !ok || spec.PiperHF == "" {
+		t.Fatal("Japanese voice should convert from PiperHF")
+	}
+}
+
+func TestWritePiperTokensSkipsMultiCodepoint(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tokens.txt")
+	if err := writePiperTokens(path, map[string][]int{
+		"a":  {14},
+		" ":  {3},
+		"aɪ": {161},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(b)
+	if !strings.Contains(got, "a 14\n") || !strings.Contains(got, "  3\n") {
+		t.Fatalf("tokens = %q", got)
+	}
+	if strings.Contains(got, "aɪ") {
+		t.Fatalf("multi-codepoint token kept: %q", got)
+	}
+}
+
+func TestAppendONNXMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.onnx")
+	if err := os.WriteFile(path, []byte("onnx"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := appendONNXMetadata(path, map[string]string{"model_type": "vits", "comment": "piper"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte("model_type")) || !bytes.Contains(b, []byte("piper")) {
+		t.Fatalf("metadata missing: %q", b)
 	}
 }
 

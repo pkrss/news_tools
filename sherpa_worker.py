@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 import threading
 import wave
@@ -27,6 +28,11 @@ try:
 except Exception:  # pragma: no cover
     phonemize_espeak = None  # type: ignore
 
+try:
+    import pyopenjtalk
+except Exception:  # pragma: no cover
+    pyopenjtalk = None
+
 def _env_int(name: str, default: int) -> int:
     try:
         return max(1, int(os.environ.get(name, "") or default))
@@ -39,6 +45,24 @@ MAX_CHARS = int(os.environ.get("SHERPATTS_MAX_CHARS", "4000"))
 
 _cache: "OrderedDict[str, tuple[Any, dict[str, Any]]]" = OrderedDict()
 _cache_lock = threading.Lock()
+
+# OpenJTalk phone -> IPA (Piper Japanese voices). Multi-char IPA is split later.
+_OPENJTALK_TO_IPA = {
+    "a": "a", "i": "i", "u": "ɯ", "e": "e", "o": "o",
+    "k": "k", "ky": "kʲ", "kw": "kʷ", "g": "ɡ", "gy": "ɡʲ", "gw": "ɡʷ",
+    "s": "s", "sh": "ɕ", "z": "z", "j": "dʑ",
+    "t": "t", "ts": "ts", "ty": "tʲ", "ch": "tɕ", "d": "d", "dy": "dʲ",
+    "n": "n", "ny": "nʲ", "h": "h", "hy": "hʲ", "f": "ɸ",
+    "b": "b", "by": "bʲ", "p": "p", "py": "pʲ", "m": "m", "my": "mʲ",
+    "y": "j", "r": "ɾ", "ry": "ɾʲ", "w": "w", "v": "v",
+    "N": "ɴ", "cl": "ʔ",
+}
+_JA_PROSODY = frozenset({"↑", "↓", "#", ",", ".", "?"})
+_JA_DEVOICED = frozenset({"A", "I", "U", "E", "O"})
+_JA_MORA_FINAL = frozenset({"a", "i", "u", "e", "o", "A", "I", "U", "E", "O", "N", "cl"})
+_JA_SENTENCE_END = re.compile(r"[。．！？!?]+[」』）】〉》”’\"')\]\s]*")
+_JA_PHONE = re.compile(r"\-(.*?)\+")
+_JA_NO_FEATURE = -50
 
 
 def reply(obj: dict) -> None:
@@ -105,15 +129,102 @@ def resolve_vits_paths(model_dir: Path) -> tuple[Path, Path, str, str, str]:
     return onnx, tokens, lexicon, data_dir, ",".join(fsts)
 
 
-def espeak_voice_for(lang: str, model_dir: Path) -> str:
-    for js in model_dir.glob("*.onnx.json"):
+def piper_config(model_dir: Path) -> dict:
+    for js in sorted(model_dir.glob("*.onnx.json")):
         try:
-            meta = json.loads(js.read_text(encoding="utf-8"))
-            v = (meta.get("espeak") or {}).get("voice")
-            if v:
-                return str(v)
+            return json.loads(js.read_text(encoding="utf-8"))
         except Exception:
             pass
+    return {}
+
+
+def _ja_numeric(pattern: str, label: str) -> int:
+    m = re.search(pattern, label)
+    if not m:
+        return _JA_NO_FEATURE
+    try:
+        return int(m.group(1))
+    except ValueError:
+        return _JA_NO_FEATURE
+
+
+def _ja_split_sentences(text: str) -> list[str]:
+    sentences: list[str] = []
+    start = 0
+    for match in _JA_SENTENCE_END.finditer(text):
+        if match.group(0) == ".":
+            before = text[match.start() - 1] if match.start() > 0 else ""
+            after = text[match.end()] if match.end() < len(text) else ""
+            if before.isdigit() and after.isdigit():
+                continue
+        sentence = text[start:match.end()].strip()
+        if sentence:
+            sentences.append(sentence)
+        start = match.end()
+    tail = text[start:].strip()
+    if tail:
+        sentences.append(tail)
+    return sentences
+
+
+def _ja_phonemize_sentence(sentence: str) -> list[str]:
+    if pyopenjtalk is None:
+        raise RuntimeError("pyopenjtalk-plus not installed")
+    labels = pyopenjtalk.make_label(pyopenjtalk.run_frontend(sentence))
+    phones: list[str] = []
+    n = len(labels)
+    for i, label in enumerate(labels):
+        m = _JA_PHONE.search(label)
+        if not m:
+            continue
+        phone = m.group(1)
+        if phone in _JA_DEVOICED:
+            phone = phone.lower()
+        if phone == "sil":
+            if i == n - 1:
+                phones.append("?" if _ja_numeric(r"!(\d+)_", label) == 1 else ".")
+            continue
+        if phone == "pau":
+            phones.append(",")
+            continue
+        phones.append(phone)
+        if i >= n - 1:
+            continue
+        a1 = _ja_numeric(r"/A:([0-9\-]+)\+", label)
+        a2 = _ja_numeric(r"\+(\d+)\+", label)
+        a3 = _ja_numeric(r"\+(\d+)/", label)
+        f1 = _ja_numeric(r"/F:(\d+)_", label)
+        a2_next = _ja_numeric(r"\+(\d+)\+", labels[i + 1])
+        if a3 == 1 and a2_next == 1 and phone in _JA_MORA_FINAL:
+            phones.append("#")
+        elif a1 == 0 and a2_next == (a2 + 1) and a2 != f1:
+            phones.append("↓")
+        elif a2 == 1 and a2_next == 2:
+            phones.append("↑")
+    return phones
+
+
+def phonemize_japanese(text: str) -> list[list[str]]:
+    out: list[list[str]] = []
+    for sentence in _ja_split_sentences(text):
+        ipa: list[str] = []
+        for phone in _ja_phonemize_sentence(sentence):
+            if phone in _JA_PROSODY:
+                ipa.append(phone)
+                continue
+            mapped = _OPENJTALK_TO_IPA.get(phone)
+            if mapped:
+                ipa.extend(mapped)
+        if ipa:
+            out.append(ipa)
+    return out
+
+
+def espeak_voice_for(lang: str, model_dir: Path) -> str:
+    meta = piper_config(model_dir)
+    v = (meta.get("espeak") or {}).get("voice")
+    if v:
+        return str(v)
     low = str(lang or "en").replace("_", "-").lower()
     mapping = {
         "zh": "cmn", "zh-cn": "cmn", "zh-tw": "cmn", "ja": "ja", "ja-jp": "ja",
@@ -131,7 +242,15 @@ def espeak_voice_for(lang: str, model_dir: Path) -> str:
 
 def create_vits_tts(model_dir: Path, kind: str, lang: str):
     onnx, tokens, lexicon, data_dir, rule_fsts = resolve_vits_paths(model_dir)
-    use_phonemize = bool(data_dir) or kind in ("piper", "mimic3", "mms")
+    cfg_json = piper_config(model_dir)
+    phoneme_type = str(cfg_json.get("phoneme_type") or "")
+    model_name = model_dir.name.lower()
+    use_japanese = phoneme_type == "japanese" or (
+        not phoneme_type and ("ja_jp" in model_name or "ja-jp" in model_name)
+    )
+    use_phonemize = (not use_japanese) and (bool(data_dir) or kind in ("piper", "mimic3", "mms"))
+    if use_japanese and pyopenjtalk is None:
+        raise RuntimeError("pyopenjtalk-plus not installed")
     if use_phonemize and phonemize_espeak is None:
         raise RuntimeError("piper_phonemize not installed")
     cfg = sherpa_onnx.OfflineTtsConfig(
@@ -139,7 +258,7 @@ def create_vits_tts(model_dir: Path, kind: str, lang: str):
             vits=sherpa_onnx.OfflineTtsVitsModelConfig(
                 model=str(onnx),
                 tokens=str(tokens),
-                lexicon="" if use_phonemize else lexicon,
+                lexicon="" if (use_phonemize or use_japanese) else lexicon,
                 data_dir="",
             ),
             provider="cpu",
@@ -153,6 +272,7 @@ def create_vits_tts(model_dir: Path, kind: str, lang: str):
         raise RuntimeError("Invalid VITS TTS config")
     return sherpa_onnx.OfflineTts(cfg), {
         "use_phonemize": use_phonemize,
+        "use_japanese": use_japanese,
         "espeak": espeak_voice_for(lang, model_dir) if use_phonemize else "",
     }
 
@@ -233,7 +353,13 @@ def synthesize(text: str, model_dir: Path, kind: str, lang: str, speed: float, s
     gen.silence_scale = 0.2
     if kind == "kokoro" and lang:
         gen.extra["lang"] = str(lang).replace("_", "-")
-    if meta.get("use_phonemize"):
+    if meta.get("use_japanese"):
+        sentences = phonemize_japanese(text)
+        if not sentences:
+            raise RuntimeError("Japanese phonemizer produced no phonemes")
+        gen.phoneme_codepoints = [[ord(c) for c in s] for s in sentences]
+        audio = tts.generate("", gen)
+    elif meta.get("use_phonemize"):
         if phonemize_espeak is None:
             raise RuntimeError("piper_phonemize missing")
         sentences = phonemize_espeak(text, meta.get("espeak") or "en-us")

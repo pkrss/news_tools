@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	_ "embed"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,8 +11,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
@@ -28,6 +31,7 @@ type sherpaVoiceSpec struct {
 	Label   string `json:"label"`
 	Dir     string `json:"dir"`
 	Archive string `json:"archive,omitempty"`
+	PiperHF string `json:"piperHF,omitempty"` // HuggingFace dir when no sherpa archive
 	Kind    string `json:"kind,omitempty"`
 	Note    string `json:"note,omitempty"`
 }
@@ -37,7 +41,7 @@ var curatedSherpaVoices = []sherpaVoiceSpec{
 	{ID: "zh_CN-huayan-medium", Lang: "zh-CN", Label: "中文 · huayan (medium)", Dir: "vits-piper-zh_CN-huayan-medium", Archive: "vits-piper-zh_CN-huayan-medium.tar.bz2", Kind: "piper"},
 	{ID: "en_US-lessac-medium", Lang: "en-US", Label: "English US · lessac (medium)", Dir: "vits-piper-en_US-lessac-medium", Archive: "vits-piper-en_US-lessac-medium.tar.bz2", Kind: "piper"},
 	{ID: "en_GB-alan-medium", Lang: "en-GB", Label: "English GB · alan (medium)", Dir: "vits-piper-en_GB-alan-medium", Archive: "vits-piper-en_GB-alan-medium.tar.bz2", Kind: "piper"},
-	{ID: "ja_JP-hi_fi_captain-medium", Lang: "ja-JP", Label: "日本語 · hi_fi_captain (medium)", Dir: "vits-piper-ja_JP-hi_fi_captain-medium", Kind: "piper", Note: "Converted from rhasspy/piper-voices; see README"},
+	{ID: "ja_JP-hi_fi_captain-medium", Lang: "ja-JP", Label: "日本語 · hi_fi_captain (medium)", Dir: "vits-piper-ja_JP-hi_fi_captain-medium", PiperHF: "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/hi_fi_captain/medium", Kind: "piper", Note: "~76MB"},
 	{ID: "ko_KO-kss-low", Lang: "ko-KR", Label: "한국어 · kss (low)", Dir: "vits-mimic3-ko_KO-kss_low", Archive: "vits-mimic3-ko_KO-kss_low.tar.bz2", Kind: "mimic3"},
 	{ID: "de_DE-thorsten-medium", Lang: "de-DE", Label: "Deutsch · thorsten (medium)", Dir: "vits-piper-de_DE-thorsten-medium", Archive: "vits-piper-de_DE-thorsten-medium.tar.bz2", Kind: "piper"},
 	{ID: "fr_FR-siwis-medium", Lang: "fr-FR", Label: "Français · siwis (medium)", Dir: "vits-piper-fr_FR-siwis-medium", Archive: "vits-piper-fr_FR-siwis-medium.tar.bz2", Kind: "piper"},
@@ -277,13 +281,13 @@ func sherpaInstallHints() []string {
 	if runtime.GOOS == "windows" {
 		return []string{
 			"python -m venv " + venv,
-			filepath.Join(venv, "Scripts", "pip.exe") + " install -U sherpa-onnx piper_phonemize -f https://k2-fsa.github.io/icefall/piper_phonemize.html",
+			filepath.Join(venv, "Scripts", "pip.exe") + " install -U sherpa-onnx piper_phonemize pyopenjtalk-plus -f https://k2-fsa.github.io/icefall/piper_phonemize.html",
 			"# Or use the control panel Install Sherpa-onnx button",
 		}
 	}
 	return []string{
 		"python3 -m venv " + venv,
-		filepath.Join(venv, "bin", "pip") + " install -U sherpa-onnx numpy piper_phonemize -f https://k2-fsa.github.io/icefall/piper_phonemize.html",
+		filepath.Join(venv, "bin", "pip") + " install -U sherpa-onnx numpy piper_phonemize pyopenjtalk-plus -f https://k2-fsa.github.io/icefall/piper_phonemize.html",
 		"# Or use the control panel Install Sherpa-onnx button",
 	}
 }
@@ -312,7 +316,7 @@ func installSherpaEngine() error {
 	}
 	// Keep a simple executable check; pip installs wheels for this Python.
 	appLogs.Emit("info", "tts", "Installing Sherpa Python packages (may take several minutes)…")
-	cmd := exec.Command(py, "-m", "pip", "install", "-U", "sherpa-onnx", "numpy", "piper_phonemize", "-f", "https://k2-fsa.github.io/icefall/piper_phonemize.html")
+	cmd := exec.Command(py, "-m", "pip", "install", "-U", "sherpa-onnx", "numpy", "piper_phonemize", "pyopenjtalk-plus", "-f", "https://k2-fsa.github.io/icefall/piper_phonemize.html")
 	cmd.Env = append(os.Environ(), "PIP_DISABLE_PIP_VERSION_CHECK=1", "PYTHONUNBUFFERED=1")
 	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
 	if err := runLoggedCmd(cmd, "tts"); err != nil {
@@ -360,15 +364,26 @@ func installSherpaModels(ids []string) error {
 	}
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
-		if id == "" || installed[id] {
+		if id == "" {
 			continue
 		}
 		spec, ok := sherpaVoiceSpecByID(id)
 		if !ok {
 			return fmt.Errorf("unknown Sherpa model %s", id)
 		}
+		if strings.HasPrefix(strings.ToLower(spec.Lang), "ja") {
+			if err := ensureSherpaJapaneseDeps(); err != nil {
+				return err
+			}
+		}
+		if installed[id] {
+			continue
+		}
 		if strings.TrimSpace(spec.Archive) == "" {
-			return fmt.Errorf("Sherpa model %s has no download archive; extract it into %s manually", id, filepath.Join(dst, spec.Dir))
+			if err := installSherpaPiperVoice(spec, dst); err != nil {
+				return err
+			}
+			continue
 		}
 		name := spec.Archive
 		tmp := filepath.Join(dataDir(), "tmp-"+name)
@@ -389,6 +404,170 @@ func installSherpaModels(ids []string) error {
 		appLogs.Emit("info", "tts", "Sherpa model ready: "+spec.ID)
 	}
 	return nil
+}
+
+func installSherpaPiperVoice(spec sherpaVoiceSpec, dst string) error {
+	base := strings.TrimRight(strings.TrimSpace(spec.PiperHF), "/")
+	if base == "" {
+		return fmt.Errorf("Sherpa model %s has no download archive", spec.ID)
+	}
+	dir := filepath.Join(dst, spec.Dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	onnxName := spec.ID + ".onnx"
+	onnxPath := filepath.Join(dir, onnxName)
+	jsonPath := onnxPath + ".json"
+	appLogs.Emit("info", "tts", "Downloading Piper voice "+spec.ID)
+	if err := downloadFile(base+"/"+onnxName, onnxPath); err != nil {
+		_ = os.RemoveAll(dir)
+		return err
+	}
+	if err := downloadFile(base+"/"+onnxName+".json", jsonPath); err != nil {
+		_ = os.RemoveAll(dir)
+		return err
+	}
+	appLogs.Emit("info", "tts", "Converting Piper voice "+spec.ID+" for Sherpa")
+	if err := convertPiperVoiceForSherpa(onnxPath, jsonPath, filepath.Join(dir, "tokens.txt")); err != nil {
+		_ = os.RemoveAll(dir)
+		return err
+	}
+	if !sherpaModelDirReady(dir) {
+		return fmt.Errorf("Sherpa model folder missing after convert: %s", spec.ID)
+	}
+	appLogs.Emit("info", "tts", "Sherpa model ready: "+spec.ID)
+	return nil
+}
+
+func convertPiperVoiceForSherpa(onnxPath, jsonPath, tokensPath string) error {
+	raw, err := os.ReadFile(jsonPath)
+	if err != nil {
+		return err
+	}
+	var cfg struct {
+		PhonemeIDMap map[string][]int `json:"phoneme_id_map"`
+		PhonemeType  string           `json:"phoneme_type"`
+		NumSpeakers  int              `json:"num_speakers"`
+		Language     struct {
+			NameEnglish string `json:"name_english"`
+		} `json:"language"`
+		Espeak struct {
+			Voice string `json:"voice"`
+		} `json:"espeak"`
+		Audio struct {
+			SampleRate int `json:"sample_rate"`
+		} `json:"audio"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return err
+	}
+	if err := writePiperTokens(tokensPath, cfg.PhonemeIDMap); err != nil {
+		return err
+	}
+	hasEspeak := "1"
+	if strings.EqualFold(cfg.PhonemeType, "japanese") {
+		hasEspeak = "0"
+	}
+	nSpeakers := cfg.NumSpeakers
+	if nSpeakers <= 0 {
+		nSpeakers = 1
+	}
+	sampleRate := cfg.Audio.SampleRate
+	if sampleRate <= 0 {
+		sampleRate = 22050
+	}
+	return appendONNXMetadata(onnxPath, map[string]string{
+		"model_type":  "vits",
+		"comment":     "piper",
+		"language":    cfg.Language.NameEnglish,
+		"voice":       cfg.Espeak.Voice,
+		"has_espeak":  hasEspeak,
+		"n_speakers":  fmt.Sprintf("%d", nSpeakers),
+		"sample_rate": fmt.Sprintf("%d", sampleRate),
+	})
+}
+
+func writePiperTokens(path string, idMap map[string][]int) error {
+	keys := make([]string, 0, len(idMap))
+	for k := range idMap {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, tok := range keys {
+		if tok == "" || utf8.RuneCountInString(tok) != 1 {
+			continue
+		}
+		ids := idMap[tok]
+		if len(ids) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "%s %d\n", tok, ids[0])
+	}
+	if b.Len() == 0 {
+		return fmt.Errorf("empty Piper tokens")
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
+}
+
+func appendONNXMetadata(path string, meta map[string]string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	keys := make([]string, 0, len(meta))
+	for k := range meta {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		entry := appendProtoString(nil, 1, k)
+		entry = appendProtoString(entry, 2, meta[k])
+		var hdr [binary.MaxVarintLen64]byte
+		n := binary.PutUvarint(hdr[:], uint64(14<<3|2))
+		if _, err := f.Write(hdr[:n]); err != nil {
+			return err
+		}
+		n = binary.PutUvarint(hdr[:], uint64(len(entry)))
+		if _, err := f.Write(hdr[:n]); err != nil {
+			return err
+		}
+		if _, err := f.Write(entry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func appendProtoString(buf []byte, field int, s string) []byte {
+	var hdr [binary.MaxVarintLen64]byte
+	n := binary.PutUvarint(hdr[:], uint64(field<<3|2))
+	buf = append(buf, hdr[:n]...)
+	n = binary.PutUvarint(hdr[:], uint64(len(s)))
+	buf = append(buf, hdr[:n]...)
+	return append(buf, s...)
+}
+
+func ensureSherpaJapaneseDeps() error {
+	py := sherpaPythonPath()
+	if py == "" {
+		py = sherpaResolvePython()
+	}
+	if py == "" {
+		py = systemPython()
+	}
+	if py == "" {
+		return fmt.Errorf("python not found on PATH")
+	}
+	if exec.Command(py, "-c", "import pyopenjtalk").Run() == nil {
+		return nil
+	}
+	appLogs.Emit("info", "tts", "Installing Japanese phonemizer (pyopenjtalk-plus)…")
+	cmd := exec.Command(py, "-m", "pip", "install", "-U", "pyopenjtalk-plus")
+	cmd.Env = append(os.Environ(), "PIP_DISABLE_PIP_VERSION_CHECK=1", "PYTHONUNBUFFERED=1")
+	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
+	return runLoggedCmd(cmd, "tts")
 }
 
 func removeSherpaModels(ids []string) error {
