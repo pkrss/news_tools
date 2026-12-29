@@ -99,9 +99,9 @@ var curatedPiperModels = []piperModelSpec{
 		SizeHint: "~63MB",
 	},
 	{
-		ID: "ja_JP-thio-medium", Lang: "ja-JP", Label: "日本語 · thio (medium)",
-		URL:      "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/thio/medium/ja_JP-thio-medium.onnx",
-		SizeHint: "~63MB",
+		ID: "ja_JP-hi_fi_captain-medium", Lang: "ja-JP", Label: "日本語 · hi_fi_captain (medium)",
+		URL:      "https://huggingface.co/rhasspy/piper-voices/resolve/main/ja/ja_JP/hi_fi_captain/medium/ja_JP-hi_fi_captain-medium.onnx",
+		SizeHint: "~76MB",
 	},
 }
 
