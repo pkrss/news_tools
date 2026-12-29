@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 import sys
 from collections import OrderedDict
 from typing import Any, Optional
 
 os.environ.setdefault("FTLANG_CACHE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
+socket.setdefaulttimeout(120)
 
 _TRAD_CHARS = set("國語體們來時東車門開關風發與對過從點這還為說經會應關廣長條見書後當麼齊")
 _SENT_SPLIT_RE = re.compile(r"(?<=[\.\!\?\n。！？；;])\s+")
@@ -288,28 +290,15 @@ def _prepare_argos() -> None:
         return
     _argos_patched = True
     try:
-        import stanza
-    except Exception:
-        return
-    orig = stanza.Pipeline
-
-    def pipeline(*args, **kwargs):
-        kwargs.setdefault("download_method", "NONE")
-        return orig(*args, **kwargs)
-
-    stanza.Pipeline = pipeline
-    try:
         from argostranslate import sbd
 
-        orig_split = sbd.StanzaSentencizer.split_sentences
-
         def split_sentences(self, text):
-            try:
-                return orig_split(self, text)
-            except Exception:
-                return _fallback_sentences(text)
+            return _fallback_sentences(text)
 
         sbd.StanzaSentencizer.split_sentences = split_sentences
+        sbd.MiniSBDSentencizer.split_sentences = split_sentences
+        sbd.StanzaSentencizer.lazy_pipeline = lambda self: None
+        sbd.MiniSBDSentencizer.lazy_detector = lambda self: None
     except Exception:
         pass
 
@@ -396,6 +385,15 @@ def translate_text(q: str, source: Optional[str], target: str, do_split: bool = 
         return {"translatedText": text, "detectedSource": normalize_lang(source) or "en", "segments": 0}
     if normalize_lang(source):
         src = resolve_source_lang(text, source)
+        out = translate_once(text, src, tgt)
+        return {"translatedText": out, "detectedSource": src, "segments": 1}
+    if do_split:
+        keys = {(p.get("lang") or "auto") for p in split_by_script(text) if str(p.get("text") or "").strip()}
+        mixed = len(keys) > 1
+    else:
+        mixed = False
+    if not mixed:
+        src = resolve_source_lang(text, None)
         out = translate_once(text, src, tgt)
         return {"translatedText": out, "detectedSource": src, "segments": 1}
     segs = resolve_segments(text, do_split=do_split)

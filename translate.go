@@ -47,8 +47,8 @@ type translateEngineInfo struct {
 	ID          string   `json:"id"`
 	Label       string   `json:"label"`
 	Installed   bool     `json:"installed"`
-	Managed     bool     `json:"managed"`             // helper-owned venv under dataDir
-	External    bool     `json:"external"`            // argostranslate found outside managed venv
+	Managed     bool     `json:"managed"`  // helper-owned venv under dataDir
+	External    bool     `json:"external"` // argostranslate found outside managed venv
 	ExternalPy  string   `json:"externalPython,omitempty"`
 	Ready       bool     `json:"ready"`
 	Recommended bool     `json:"recommended"`
@@ -161,6 +161,105 @@ func argosMaxCachedModels() int {
 	return clampWorkerValue(appSettings.get().TranslateMaxCachedModels, defaultTranslateMaxCachedModels, maxWorkerCacheModels)
 }
 
+func argosCmdEnv() []string {
+	env := append(os.Environ(), "PYTHONUNBUFFERED=1")
+	if os.Getenv("ARGOS_MAX_CACHED") == "" {
+		env = append(env, fmt.Sprintf("ARGOS_MAX_CACHED=%d", argosMaxCachedModels()))
+	}
+	if os.Getenv("ARGOS_INTRA_THREADS") == "" {
+		n := runtime.NumCPU()
+		if n > 4 {
+			n = 4
+		}
+		if n < 1 {
+			n = 1
+		}
+		env = append(env, fmt.Sprintf("ARGOS_INTRA_THREADS=%d", n))
+	}
+	return append(env, appSettings.get().proxyEnvVars()...)
+}
+
+var argosOnceMu sync.Mutex
+
+func restartArgosWorker() {
+	appArgos.mu.Lock()
+	appArgos.closeLocked()
+	appArgos.mu.Unlock()
+}
+
+func callArgosOnce(req map[string]any) (map[string]any, error) {
+	argosOnceMu.Lock()
+	defer argosOnceMu.Unlock()
+
+	py := argosPythonPath()
+	if py == "" {
+		return nil, fmt.Errorf("argos venv not installed")
+	}
+	if err := ensureArgosWorkerFile(); err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	payload = append(payload, '\n')
+
+	cmd := exec.Command(py, "-u", argosWorkerPath())
+	cmd.Env = argosCmdEnv()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		_ = stdin.Close()
+		return nil, err
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		_ = stdin.Close()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		return nil, err
+	}
+	go streamLinesToLogs(stderr, "info", "translate")
+	if _, err := stdin.Write(payload); err != nil {
+		_ = stdin.Close()
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+		return nil, err
+	}
+	_ = stdin.Close()
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	if !sc.Scan() {
+		err := sc.Err()
+		_ = cmd.Wait()
+		if err == nil {
+			err = io.EOF
+		}
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(sc.Bytes(), &out); err != nil {
+		_ = cmd.Wait()
+		return nil, err
+	}
+	if err := cmd.Wait(); err != nil {
+		return out, err
+	}
+	if ok, _ := out["ok"].(bool); !ok {
+		msg, _ := out["error"].(string)
+		if msg == "" {
+			msg = "argos worker error"
+		}
+		return out, fmt.Errorf("%s", msg)
+	}
+	return out, nil
+}
+
 func (w *argosWorker) closeLocked() {
 	if w.stdin != nil {
 		_ = w.stdin.Close()
@@ -188,11 +287,7 @@ func (w *argosWorker) ensureLocked() error {
 		return err
 	}
 	cmd := exec.Command(py, "-u", argosWorkerPath())
-	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
-	if rawCache := os.Getenv("ARGOS_MAX_CACHED"); rawCache == "" {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("ARGOS_MAX_CACHED=%d", argosMaxCachedModels()))
-	}
-	cmd.Env = append(cmd.Env, appSettings.get().proxyEnvVars()...)
+	cmd.Env = argosCmdEnv()
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -345,7 +440,7 @@ func listArgosModels() []argosPackageSpec {
 	if !argosInstalled() {
 		return curatedArgosPairs
 	}
-	out, err := appArgos.call(map[string]any{"op": "available_packages"})
+	out, err := callArgosOnce(map[string]any{"op": "available_packages"})
 	if err != nil {
 		return curatedArgosPairs
 	}
@@ -555,7 +650,7 @@ func installArgosPairs(pairs []string) error {
 			pairs = append(pairs, p.ID)
 		}
 	}
-	out, err := appArgos.call(map[string]any{
+	out, err := callArgosOnce(map[string]any{
 		"op":    "install_packages",
 		"pairs": pairs,
 	})
@@ -565,6 +660,7 @@ func installArgosPairs(pairs []string) error {
 	if msg, _ := out["message"].(string); msg != "" {
 		appLogs.Emit("info", "translate", msg)
 	}
+	restartArgosWorker()
 	return nil
 }
 
@@ -575,7 +671,7 @@ func uninstallArgosPairs(pairs []string) error {
 	if !argosInstalled() {
 		return fmt.Errorf("argos engine not installed")
 	}
-	out, err := appArgos.call(map[string]any{
+	out, err := callArgosOnce(map[string]any{
 		"op":    "uninstall_packages",
 		"pairs": pairs,
 	})
@@ -585,6 +681,7 @@ func uninstallArgosPairs(pairs []string) error {
 	if msg, _ := out["message"].(string); msg != "" {
 		appLogs.Emit("info", "translate", msg)
 	}
+	restartArgosWorker()
 	return nil
 }
 
@@ -747,12 +844,12 @@ func handleTranslateEngines(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"engines":    engines,
-		"ready":      ready,
-		"models":     listArgosModels(),
-		"newsUrl":    newsEndpointURL("/translate", "q={text}&tl={target}"),
-		"venv":       argosVenvDir(),
-		"checkedAt":  time.Now().Format(time.RFC3339),
+		"engines":   engines,
+		"ready":     ready,
+		"models":    listArgosModels(),
+		"newsUrl":   newsEndpointURL("/translate", "q={text}&tl={target}"),
+		"venv":      argosVenvDir(),
+		"checkedAt": time.Now().Format(time.RFC3339),
 	})
 }
 
